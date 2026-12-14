@@ -22,14 +22,14 @@ const doubleResPromiseIt = (n: number) =>
   Result.Ok(Promise.resolve(doubleIt(n)))
 const errResPromiseIt = (
   _n: number,
-): Result<Promise<number>, Promise<DummyError>> =>
+): Result<number, Promise<DummyError>, "sync"> =>
   Result.Err(Promise.resolve(new DummyError()))
 
 const asyncDoubleResPromiseIt = async (n: number) =>
   Result.Ok(Promise.resolve(doubleIt(n)))
 const asyncErrResPromiseIt = async (
   _n: number,
-): Promise<Result<Promise<number>, Promise<DummyError>>> =>
+): Promise<Result<number, Promise<DummyError>, "sync">> =>
   Result.Err(Promise.resolve(new DummyError()))
 
 describe("Result.flatMap behavior", () => {
@@ -648,7 +648,7 @@ describe("Result.flatMap behavior", () => {
       const r1 = await r.flatMap(mockerA).toPromise()
       const r2 = await r.flatMap(mockerB).toPromise()
 
-      expect(r.isOk()).toBeTrue()
+      expect(r.isPending()).toBeTrue()
       expect(r1.isOk()).toBeTrue()
       expect(r2.isErr()).toBeTrue()
       expect(await r.unwrap()).toBe(2)
@@ -665,7 +665,7 @@ describe("Result.flatMap behavior", () => {
       const r1 = await r.flatMap(mockerA).toPromise()
       const r2 = await r.flatMap(mockerB).toPromise()
 
-      expect(r.isOk()).toBeTrue()
+      expect(r.isPending()).toBeTrue()
       expect(r1.isOk()).toBeTrue()
       expect(r2.isErr()).toBeTrue()
       expect(await r.unwrap()).toBe(2)

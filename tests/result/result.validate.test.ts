@@ -4,7 +4,7 @@ import { Result } from "@/result.js"
 const validateOk = (_n: number): Result<string, string> => Result.Ok("Success")
 const validatePromiseOk = (_n: number): Promise<Result<string, string>> =>
   Promise.resolve(Result.Ok("Success"))
-const validateOkPromise = (_n: number): Result<Promise<string>, string> =>
+const validateOkPromise = (_n: number): Result<string, string, "async"> =>
   Result.Ok(Promise.resolve("Success"))
 const validateErr = (_n: number): Result<string, string> =>
   Result.Err("Failure")

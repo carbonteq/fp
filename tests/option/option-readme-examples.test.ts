@@ -296,7 +296,7 @@ describe("README Examples - Option Type", () => {
       }
 
       const userOpt = Option.fromPromise(fetchUser("1"))
-      expect(userOpt.isSome()).toBe(true)
+      expect(userOpt.isPending()).toBe(true)
 
       const inner = await userOpt.unwrap()
       expect(inner).toEqual({ name: "Alice" })
@@ -309,8 +309,8 @@ describe("README Examples - Option Type", () => {
       }
 
       const userOpt = Option.fromPromise(fetchUser("999"))
-      // fromPromise wraps the promise - the Option is Some containing the Promise
-      expect(userOpt.isSome()).toBe(true)
+      // The immutable wrapper stays Pending; toPromise returns its settled state.
+      expect(userOpt.isPending()).toBe(true)
 
       await userOpt.unwrap().then(
         () => {

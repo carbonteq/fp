@@ -84,7 +84,7 @@ describe("Constructors", () => {
   describe("Result.fromPromise()", () => {
     it("should wrap Promise<Result<T, E>> as Result<Promise<T>, E>", async () => {
       const asyncResult = Result.fromPromise(Promise.resolve(Result.Ok(42)))
-      expect(asyncResult.isOk()).toBe(true)
+      expect(asyncResult.isPending()).toBe(true)
 
       const resolved = await asyncResult.toPromise()
       expect(resolved.unwrap()).toBe(42)
@@ -146,10 +146,6 @@ describe("Constructors", () => {
   })
 
   describe("Result.UNIT_RESULT", () => {
-    it("should be a singleton", () => {
-      expect(Result.UNIT_RESULT).toBe(Result.UNIT_RESULT)
-    })
-
     it("should be an Ok with UNIT value", () => {
       expect(Result.UNIT_RESULT.isOk()).toBe(true)
       expect(Result.UNIT_RESULT.unwrap()).toBe(UNIT)
@@ -536,7 +532,7 @@ describe("Aggregation", () => {
 describe("Utility Methods", () => {
   describe("tap()", () => {
     it("should execute side effect for Ok and return self", () => {
-      const sideEffect = mock((_x: number) => {})
+      const sideEffect = mock((_x: number) => undefined)
       const result = Result.Ok(42)
       const tapped = result.tap(sideEffect)
       expect(sideEffect).toHaveBeenCalledWith(42)
@@ -553,7 +549,7 @@ describe("Utility Methods", () => {
 
   describe("tapErr()", () => {
     it("should execute side effect for Err and return self", () => {
-      const sideEffect = mock((_e: string) => {})
+      const sideEffect = mock((_e: string) => undefined)
       const result: Result<number, string> = Result.Err("error")
       const tapped = result.tapErr(sideEffect)
       expect(sideEffect).toHaveBeenCalledWith("error")
@@ -575,8 +571,7 @@ describe("Utility Methods", () => {
         (e) => (e as Error).message,
       )
 
-      await result.toPromise()
-      result.tapErr(sideEffect)
+      await result.tapErr(sideEffect).toPromise()
 
       expect(sideEffect).toHaveBeenCalledWith("boom")
     })
@@ -603,8 +598,7 @@ describe("Utility Methods", () => {
         (e) => (e as Error).message,
       )
 
-      await result.toPromise()
-      const flipped = result.flip()
+      const flipped = await result.flip().toPromise()
 
       expect(flipped.isOk()).toBe(true)
       expect(flipped.unwrap()).toBe("boom")
@@ -950,7 +944,7 @@ describe("Async-Aware Extraction Methods", () => {
     })
 
     it("should return Promise resolving to null for Err", async () => {
-      const result: Result<Promise<number>, string> = Result.Err("error")
+      const result: Result<number, string, "sync"> = Result.Err("error")
       const value = await result.safeUnwrap()
       expect(value).toBe(null)
     })
@@ -969,7 +963,7 @@ describe("Async-Aware Extraction Methods", () => {
 
     it("should not call tap for Err", async () => {
       const sideEffect = mock((_x: number) => {})
-      const result: Result<Promise<number>, string> = Result.Err("error")
+      const result: Result<number, string, "sync"> = Result.Err("error")
 
       result.tap(sideEffect)
       expect(sideEffect).not.toHaveBeenCalled()

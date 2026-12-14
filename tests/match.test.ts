@@ -433,24 +433,24 @@ describe("match() builder - predicate guards", () => {
     }
   })
 
-  it("should reject narrow predicates and handlers for unknown payloads", () => {
+  it("should reject narrow predicates and handlers for unknown payloads", async () => {
     if (false) {
       // @ts-expect-error Unknown Some payloads cannot require strings.
       match(Option.Some<unknown>("text")).with(P.Some((value: string) => value.length > 0), () => 0)
       // @ts-expect-error Unknown Some payloads cannot require numeric handlers.
       match(Option.Some<unknown>("text")).with(P.Some((_: unknown) => true), (value: number) => value.toFixed())
       // @ts-expect-error Unknown stable Some payloads cannot require strings.
-      match(StableOption.Some<unknown>("text")).with(P.Some((value: string) => value.length > 0), () => 0)
+      match(await StableOption.Some<unknown>("text").toPromise()).with(P.Some((value: string) => value.length > 0), () => 0)
       // @ts-expect-error Unknown stable Some payloads cannot require numeric handlers.
-      match(StableOption.Some<unknown>("text")).with(P.Some((_: unknown) => true), (value: number) => value.toFixed())
+      match(await StableOption.Some<unknown>("text").toPromise()).with(P.Some((_: unknown) => true), (value: number) => value.toFixed())
       // @ts-expect-error Unknown Ok payloads cannot require strings.
       match(Result.Ok<unknown>("text")).with(P.Ok((value: string) => value.length > 0), () => 0)
       // @ts-expect-error Unknown Ok payloads cannot require numeric handlers.
       match(Result.Ok<unknown>("text")).with(P.Ok((_: unknown) => true), (value: number) => value.toFixed())
       // @ts-expect-error Unknown stable Ok payloads cannot require strings.
-      match(StableResult.Ok<unknown>("text")).with(P.Ok((value: string) => value.length > 0), () => 0)
+      match(await StableResult.Ok<unknown>("text").toPromise()).with(P.Ok((value: string) => value.length > 0), () => 0)
       // @ts-expect-error Unknown stable Ok payloads cannot require numeric handlers.
-      match(StableResult.Ok<unknown>("text")).with(P.Ok((_: unknown) => true), (value: number) => value.toFixed())
+      match(await StableResult.Ok<unknown>("text").toPromise()).with(P.Ok((_: unknown) => true), (value: number) => value.toFixed())
       // @ts-expect-error Unknown Err payloads cannot require strings.
       match(Result.Err<unknown>("text")).with(P.Err((value: string) => value.length > 0), () => 0)
       // @ts-expect-error Unknown Err payloads cannot require numeric handlers.
@@ -462,7 +462,7 @@ describe("match() builder - predicate guards", () => {
     }
   })
 
-  it("should preserve unknown payloads in guarded handler inference", () => {
+  it("should preserve unknown payloads in guarded handler inference", async () => {
     const acceptsUnknown = (value: unknown) => value !== undefined
     const some = match(Option.Some<unknown>("some"))
       .with(P.Some(acceptsUnknown), (value) => {
@@ -470,7 +470,7 @@ describe("match() builder - predicate guards", () => {
         return value
       })
       .otherwise(() => undefined)
-    const stableSome = match(StableOption.Some<unknown>("some"))
+    const stableSome = match(await StableOption.Some<unknown>("some").toPromise())
       .with(P.Some(acceptsUnknown), (value) => {
         expectTypeOf(value).toEqualTypeOf<unknown>()
         return value
@@ -482,7 +482,7 @@ describe("match() builder - predicate guards", () => {
         return value
       })
       .otherwise(() => undefined)
-    const stableOk = match(StableResult.Ok<unknown>("ok"))
+    const stableOk = match(await StableResult.Ok<unknown>("ok").toPromise())
       .with(P.Ok(acceptsUnknown), (value) => {
         expectTypeOf(value).toEqualTypeOf<unknown>()
         return value
@@ -866,6 +866,55 @@ describe("match() builder - discriminated unions", () => {
 
     expect(okResult).toBe(10)
     expect(errResult).toBe(404)
+  })
+})
+
+describe("match() safety", () => {
+  it("uses state rather than unwrap for stable containers", () => {
+    const option = StableOption.Some(12)
+    const result = StableResult.Err("failure")
+    option.unwrap = () => { throw new Error("must not unwrap") }
+    result.unwrapErr = () => { throw new Error("must not unwrap") }
+    expect(match(option).with("Some", n => n * 2).with("None", () => 0).exhaustive()).toBe(24)
+    expect(match(result).with("Ok", () => "").with("Err", e => e).exhaustive()).toBe("failure")
+  })
+
+  it("rejects promise-backed stable state without unwrapping", async () => {
+    const pending = StableOption.Some(Promise.resolve(12))
+    pending.unwrap = () => { throw new Error("must not unwrap") }
+    // @ts-expect-error Async containers require explicit settlement.
+    expect(() => match(pending)).toThrow(TypeError)
+    const settled = await pending.toPromise()
+    expect(match(settled).with("Some", n => n).with("None", () => 0).exhaustive()).toBe(12)
+  })
+
+  it("does not interpret custom union methods as container methods", () => {
+    const value = {
+      _tag: "Some" as const,
+      value: 7,
+      isNone: () => true,
+      unwrap: () => Promise.resolve(99),
+    }
+    expect(match(value).with("Some", v => v.value).exhaustive()).toBe(7)
+    expect(match({ _tag: "Pending" as const }).with("Pending", () => 4).exhaustive()).toBe(4)
+  })
+
+  it("preserves unknown payloads rather than substituting the container", async () => {
+    const value: unknown = { nested: true }
+    const settled = await StableOption.Some(value).toPromise()
+    expect(match(settled).with("Some", v => v).with("None", () => null).exhaustive()).toBe(value)
+  })
+
+  it("checks missing cases and guard payloads at the callsite", () => {
+    const option = Option.Some(1)
+    const incomplete = match(option).with("Some", n => n)
+    // @ts-expect-error None must be handled even when the return is unused.
+    const finish = () => incomplete.exhaustive()
+    const builder = match(option)
+    // @ts-expect-error A string predicate cannot guard a number payload.
+    const badGuard = () => builder.with(P.Some((value: string) => value.length > 0), () => 0)
+    expect(typeof finish).toBe("function")
+    expect(typeof badGuard).toBe("function")
   })
 })
 

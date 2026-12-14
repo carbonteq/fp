@@ -1,11 +1,21 @@
 /** Type guard that checks whether a value is Promise-like (`thenable`). */
-export function isPromiseLike<T>(value: unknown): value is Promise<T> {
+export function isPromiseLike<T = unknown>(
+  value: unknown,
+): value is PromiseLike<T> {
   return (
     !!value &&
     (typeof value === "object" || typeof value === "function") &&
-    // @ts-expect-error: we are checking for .then property existence
+    "then" in value &&
     typeof value.then === "function"
   )
+}
+
+/** Reject thenables hidden by a narrower data type before automatic promise assimilation. */
+export function plainData<T>(value: T): T {
+  if (isPromiseLike(value)) {
+    throw new TypeError("Expected plain data, received a thenable")
+  }
+  return value
 }
 
 /** Wrapper used to preserve callsite stack traces across yielded values. */

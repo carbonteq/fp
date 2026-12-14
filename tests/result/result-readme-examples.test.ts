@@ -378,7 +378,7 @@ describe("README Examples - Result Type", () => {
 
   describe("Exception Handling", () => {
     it("should wrap sync operation in tryCatch", () => {
-      function parseJson(json: string): Result<unknown, Error> {
+      function parseJson(json: string): Result<unknown, Error, "mixed"> {
         return Result.tryCatch(
           () => JSON.parse(json),
           (e) => (e instanceof Error ? e : new Error(String(e))),
@@ -397,7 +397,7 @@ describe("README Examples - Result Type", () => {
     it("should wrap async operation in tryAsyncCatch", async () => {
       function fetchUserData(
         _id: string,
-      ): Result<Promise<{ name: string }>, Error> {
+      ): Result<{ name: string }, Error, "async"> {
         return Result.tryAsyncCatch(
           async () => {
             return { name: "Test User" }
@@ -458,7 +458,7 @@ describe("README Examples - Result Type", () => {
       }
 
       const dataRes = Result.fromPromise(fetchData("1"))
-      expect(dataRes.isOk()).toBe(true)
+      expect(dataRes.isPending()).toBe(true)
 
       const inner = await dataRes.unwrap()
       expect(inner).toBe("Data")
@@ -532,7 +532,7 @@ describe("README Examples - Result Type", () => {
 
       function findUserById(
         userId: number,
-      ): Result<Promise<Record<string, number>>, string> {
+      ): Result<Record<string, number>, string, "async"> {
         const p = Promise.resolve({ id: userId, balance: 100 })
         return Result.Ok(p)
       }

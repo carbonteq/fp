@@ -54,7 +54,7 @@ const alerting = match(Result.Err("fatal") as Result<number, string>)
   .with(P.Ok(P.eq(42)), () => "special")
   .with(P.Ok(), () => "ok")
   .with(P.Err(P.oneOf("timeout", "offline")), () => "warn")
-  .with(P.Err(P.not(P.oneOf("timeout", "offline"))), () => "critical")
+  .with(P.Err(), () => "critical")
   .exhaustive()
 console.log("alerting:", alerting)
 
@@ -133,8 +133,8 @@ async function runAsyncExamples(): Promise<void> {
   console.log("role:", roleText)
 
   const rolePolicy = match(settledOption)
-    .with(P.Some(P.not(P.eq("ADMIN"))), (role) => `limited:${role}`)
     .with(P.Some(P.eq("ADMIN")), () => "full-access")
+    .with(P.Some(), (role) => `limited:${role}`)
     .with(P.None(), () => "no-access")
     .exhaustive()
   console.log("role policy:", rolePolicy)

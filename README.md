@@ -134,7 +134,54 @@ const res2: Result<number, string> = Result.Err("Some Error"); // Contains the e
 
 Async variants
 
-In the stable API, async mappers/binders are allowed on the same methods. The async work stays inside the Result, so the return type is `Result<Promise<T>, E>`. Use `toPromise()` when you need `Promise<Result<T, E>>`.
+`Result<T, E, M>` tracks the resolved value, error and execution mode separately. `M` defaults to `"sync"`. Use `AsyncResult<T, E>` for guaranteed asynchronous outcomes and `MaybeAsyncResult<T, E>` when accepting any mode. Let TypeScript infer the mode inside a chain.
+
+Use the same methods throughout a mixed chain. Each callback receives the settled value, and the next step waits for it. No intermediate `await` is needed:
+
+```typescript
+const score = Option.Some(" 42 ")
+  .map(text => text.trim())
+  .map(async text => Number(text))
+  .filter(n => n > 0)
+  .toResult("invalid score")
+  .map(n => n * 2);
+
+const result = await score.toPromise(); // Result<number, string>
+```
+
+**Migration:** A pending container has `_tag: "Pending"` and `isPending() === true`. It is neither `Ok` nor `Err`, neither `Some` nor `None`. It stays pending: use the new container returned by `await value.toPromise()` to inspect the outcome. A skipped callback never runs, so a short circuit can still be synchronous even when the callback is async. Use `toPromise()` for a guaranteed promise, including on failure.
+
+`"mixed"` means the same code can finish synchronously or asynchronously. For example, an async mapper on a synchronous `Result<number, string>` runs only on success. A synchronous recovery after a skipped mapper still returns a plain number:
+
+```typescript
+function scoreOrZero(input: Result<number, string>) {
+  return input.map(async n => n * 2).orElse(() => Result.Ok(0)).unwrap();
+}
+
+scoreOrZero(Result.Err("missing")); // 0
+await scoreOrZero(Result.Ok(3));    // 6
+```
+
+The return type is `number | Promise<number>`. To handle both paths uniformly, `await` the terminal value. When a step must run asynchronously, later transformations stay asynchronous. Promise inputs, including custom thenables, are normalized; don't rely on methods added to a particular promise instance.
+
+`map` accepts a union of synchronous and asynchronous callbacks. For an overloaded function, prefer `.map(value => convert(value))` so TypeScript selects the overload at the call site. You can also specify the callback's return type, for example `.map<number>(convert)`.
+
+TypeScript allows an async function where a callback returns `void`. A `void` effect therefore gives `tap` and `tapErr` a potentially mixed mode. Return `undefined` explicitly when you need to guarantee synchronous execution.
+
+**Checking plain data:** TypeScript can hide a callable `then` when an object is assigned to a narrower type. Unchecked constructors and callbacks still detect it at runtime, even if TypeScript predicts a synchronous object. When an input must be data, use `plainData` before passing it into a chain or returning it from a callback. It checks the value itself, not nested fields, and throws `TypeError` for a thenable.
+
+```typescript
+import { Option, plainData } from "@carbonteq/fp";
+
+function readLabel(dto: { label: string }) {
+  return Option.Some(plainData(dto)).map(item => item.label).unwrap();
+}
+
+readLabel({ label: "ready" }); // "ready"
+readLabel(Object.assign(Promise.resolve(42), { label: "ready" })); // throws TypeError
+```
+
+Unexpected throws and rejections propagate; `Result.tryCatch(fn, mapError)` captures either synchronous throws or rejected promises. `asyncGen` and `asyncGenAdapter` settle yielded containers automatically. Use `gen` only with synchronous inputs.
 
 ```typescript
 // Sync
@@ -142,9 +189,9 @@ Result.Ok(5).map((x) => x * 2); // Result<number, never>
 Result.Ok(5).flatMap((x) => Result.Ok(x * 2));
 
 // Async (stable)
-const mapped = Result.Ok(5).map(async (x) => x * 2); // Result<Promise<number>, never>
-const chained = Result.Ok(5).flatMap(async (x) => Result.Ok(x * 2)); // Result<Promise<number>, never>
-const resolved = await chained.toPromise(); // Promise<Result<number, never>>
+const mapped = Result.Ok(5).map(async (x) => x * 2); // AsyncResult<number>
+const chained = Result.Ok(5).flatMap(async (x) => Result.Ok(x * 2)); // AsyncResult<number>
+const resolved = await chained.toPromise(); // Result<number>
 ```
 
 ## The `Option` type
@@ -160,7 +207,7 @@ const opt2: Option<number> = Option.None; // Contains no value (None)
 
 Async variants
 
-In the stable API, async mappers/predicates are allowed on the same methods. The async work stays inside the Option, so the return type is `Option<Promise<T>>`. Use `toPromise()` when you need `Promise<Option<T>>`.
+`Option<T, M>` uses the same modes as `Result`. Use `AsyncOption<T>` for asynchronous outcomes or `MaybeAsyncOption<T>` to accept any mode. `Option.Some` and `Option.None` also track known presence so a skipped callback doesn't change the mode.
 
 ```typescript
 // Sync
@@ -168,10 +215,10 @@ Option.Some(5).map((x) => x * 2); // Option<number>
 Option.Some(5).flatMap((x) => Option.Some(x * 2));
 
 // Async (stable)
-const mapped = Option.Some(5).map(async (x) => x * 2); // Option<Promise<number>>
-const chained = Option.Some(5).flatMap(async (x) => Option.Some(x * 2)); // Option<Promise<number>>
-const filtered = Option.Some(5).filter(async (x) => x > 3); // Option<Promise<number>>
-const resolved = await filtered.toPromise(); // Promise<Option<number>>
+const mapped = Option.Some(5).map(async (x) => x * 2); // AsyncOption<number>
+const chained = Option.Some(5).flatMap(async (x) => Option.Some(x * 2)); // AsyncOption<number>
+const filtered = Option.Some(5).filter(async (x) => x > 3); // AsyncOption<number>
+const resolved = await filtered.toPromise(); // Option<number>
 ```
 
 ## Fluent `match()` builder
@@ -207,13 +254,15 @@ Handler inputs:
 - `.with(P.Some(...), handler)` receives the unwrapped `Some` value.
 - `.with(P._, handler)` and `.when(...)` handlers receive the whole matched value.
 
-`match()` is intentionally synchronous. If you have async-inner stable values, settle first:
+Each `.with` registers one case. A variable typed as `"Ok" | "Err"` does not cover both cases; register each tag separately or use `.otherwise()`. The string `"_"` matches a literal tag. Use `P._` for a wildcard.
+
+`match()` is synchronous. Settle async or mixed containers first:
 
 ```typescript
 import { match, Result } from "@carbonteq/fp";
 
-const asyncResult = Result.Ok(Promise.resolve(10)); // Result<Promise<number>, never>
-const settled = await asyncResult.toPromise(); // Promise<Result<number, never>>
+const asyncResult = Result.Ok(Promise.resolve(10)); // AsyncResult<number>
+const settled = await asyncResult.toPromise(); // Result<number>
 
 const label = match(settled)
   .with("Ok", (value) => `value=${value}`)
@@ -225,9 +274,11 @@ const label = match(settled)
 
 ## The `ExperimentalResult` type (Experimental)
 
-`ExperimentalResult` differs from the stable `Result` by providing explicit async methods like `mapAsync` and `flatMapAsync` that return `Promise<ExperimentalResult<T, unknown>>` directly, rather than returning `Result<Promise<T>, E>` and requiring `toPromise()`. Returned-promise rejections become `Err` with the original rejection value, which need not be an `Error`. Narrow errors before accessing properties, for example `error instanceof Error ? error.message : String(error)`. A promise-typed mapper that throws synchronously still rejects the method's promise. Both methods skip the mapper for an existing `Err`. It also includes generator-based APIs (`gen`, `asyncGen`, and adapter variants) used by `Flow`.
+`ExperimentalResult` provides explicit async methods like `mapAsync` and `flatMapAsync` that return `Promise<ExperimentalResult<T, unknown>>`. Returned-promise rejections become `Err` with the original rejection value. Narrow it before accessing properties. A mapper that throws synchronously rejects the method's promise. Both methods skip an existing `Err`. Use `ExperimentalResult` with `ExperimentalFlow`.
 
-`ExperimentalResult.validate` now accepts synchronous validators only. Migrate `await result.validate([asyncValidator])` to `await result.validateAsync([asyncValidator])`. `validateAsync` always returns a Promise, including when the input is already Err. Stable `Result.validate` is unchanged.
+`ExperimentalResult.validate` accepts synchronous validators only. Use `await result.validateAsync([asyncValidator])` for async validators, even on an existing `Err`. Stable `Result.validate` accepts both.
+
+All six generator APIs run suspended `finally` blocks after a failed effect. Cleanup yields resume with their successful values or `undefined` on failure. Async generators await cleanup, and a cleanup error does not replace the primary failure.
 
 ```typescript
 import { ExperimentalResult } from "@carbonteq/fp";
@@ -235,7 +286,7 @@ import { ExperimentalResult } from "@carbonteq/fp";
 
 ## The `ExperimentalOption` type (Experimental)
 
-`ExperimentalOption` mirrors the stable `Option` API but provides explicit async methods like `mapAsync`, `flatMapAsync`, and `filterAsync` that return `Promise<ExperimentalOption<T>>` rather than `Option<Promise<T>>`. It also includes generator-based APIs (`gen`, `asyncGen`, and adapter variants) and is the `Option` type used by `Flow`.
+`ExperimentalOption` provides explicit methods like `mapAsync`, `flatMapAsync`, and `filterAsync` that return `Promise<ExperimentalOption<T>>`. Use it with `ExperimentalFlow`.
 
 ```typescript
 import { ExperimentalOption } from "@carbonteq/fp";
@@ -246,8 +297,6 @@ import { ExperimentalOption } from "@carbonteq/fp";
 ## The `Flow` namespaces
 
 `Flow` is the stable generator namespace and works with stable `Option` + `Result`, returning stable `Result`.
-
-Generator composition in all six namespaces (`Option`, `Result`, `Flow`, and their experimental counterparts) runs suspended `finally` cleanup when a yielded effect fails. Cleanup may yield further effects and use their resumed values; async generators wait for cleanup to settle before returning. Once a runner has observed a primary failure or exception, subsequent cleanup failures do not replace it. JavaScript's ordinary `finally` control-flow rules still apply before the runner observes a failure.
 
 ```typescript
 import { Flow, Option, Result, UnwrappedNone } from "@carbonteq/fp";
@@ -288,7 +337,7 @@ Both namespaces provide `gen`, `genAdapter`, `asyncGen`, and `asyncGenAdapter`.
 
 Transforms the `Some` or `Ok` value inside `Option` or `Result`.
 
-If your mapper is async, `map` returns `Option<Promise<U>>` or `Result<Promise<U>, E>`. Use `toPromise()` when you need a resolved `Option`/`Result`.
+An async mapper still returns a container. Its mode depends on whether the mapper can be skipped. Use `toPromise()` to obtain a settled `Option` or `Result`.
 
 Let's say we want to apply a 10% bonus to the account balance of a user.
 
@@ -712,11 +761,7 @@ console.log(validatedErrs.unwrapErr()); // [Error: New password cannot be the sa
 
 #### `unwrap`, `unwrapOr`, `unwrapOrElse`, `safeUnwrap`, and `unwrapErr`
 
-These functions extract values from a `Result`. `Option` also supports `unwrap`, `unwrapOr`, `unwrapOrElse`, and `safeUnwrap`.
-
-For stable `Option`, `unwrapOr` supplies a default and `unwrapOrElse` computes it only for absence. Promise-backed options wait for settlement and always return a promise, including after settling to None. Rejected payloads still reject without invoking the factory.
-
-For `Option<Promise<T>>`, a resolved fallback or factory has return type `Awaited<T> | Promise<Awaited<T>>`: `Option.None` can be widened to that receiver type but still returns a resolved fallback synchronously. A promised fallback or promise-returning factory guarantees `Promise<Awaited<T>>`. Fallbacks may also be a union of resolved and promised values. Ordinary synchronous options stay synchronous, and direct `Option.None` calls infer the fallback's type.
+`Result` and `Option` support `unwrap`, `unwrapOr`, `unwrapOrElse`, and `safeUnwrap`. For `Option`, `unwrapOrElse` computes the fallback only for absence. Async options settle before selecting a fallback; a rejected payload still rejects.
 
 ```typescript
 import { Result } from "@carbonteq/fp";

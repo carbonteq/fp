@@ -39,8 +39,8 @@ describe("XFlow.asyncGenAdapter", () => {
       return value
     })
 
-    expectTypeOf(option).toEqualTypeOf<Result<number, unknown>>()
-    expectTypeOf(result).toEqualTypeOf<Result<number, unknown>>()
+    expectTypeOf(option).toEqualTypeOf<Result<number, UnwrappedNone>>()
+    expectTypeOf(result).toEqualTypeOf<Result<number, never>>()
     expect(option.unwrap()).toBe(21)
     expect(result.unwrap()).toBe(42)
   })

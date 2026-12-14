@@ -1,13 +1,10 @@
-import type { Option as OldOption } from "./option.js"
-import type { ExperimentalOption } from "./option-experimental.js"
-import type { Result as OldResult } from "./result.js"
-import type { ExperimentalResult } from "./result-experimental.js"
-
-type Result<T, E> = ExperimentalResult<T, E>
-type Option<T> = ExperimentalOption<T>
-
-type LegacyResult<T, E> = OldResult<T, E> | ExperimentalResult<T, E>
-type LegacyOption<T> = OldOption<T> | ExperimentalOption<T>
+import { Option as OldOption } from "./option.js"
+import { ExperimentalOption } from "./option-experimental.js"
+import { Result as OldResult } from "./result.js"
+import { ExperimentalResult } from "./result-experimental.js"
+import { STATE } from "./outcome.js"
+import type { Join, Mode, ModeOf, Resolve } from "./mode.js"
+import { isPromiseLike } from "./utils.js"
 
 type MatchableValue = { readonly _tag: string }
 
@@ -18,82 +15,54 @@ type MatchableValue = { readonly _tag: string }
 /**
  * Extract the `_tag` values from a discriminated union.
  */
-type GetTags<T> = T extends { readonly _tag: infer Tag extends string }
-  ? Tag
-  : never
+type GetTags<T> =
+  T extends OldOption<unknown, Mode>
+    ? "Some" | "None"
+    : T extends OldResult<unknown, unknown, Mode>
+      ? "Ok" | "Err"
+      : T extends { readonly _tag: infer Tag extends string }
+        ? Tag
+        : never
 
 /**
  * Extract the variant of T that has the given tag.
  */
 type ExtractByTag<T, Tag> = T extends { readonly _tag: Tag } ? T : never
 
-type IsExactlyUnknown<T> = unknown extends T
-  ? [T] extends [unknown]
-    ? true
-    : false
-  : false
-
 type IsPromiseLike<T> = T extends PromiseLike<unknown> ? true : false
 
-/**
- * Extract the inner type from a discriminated union based on tag.
- *
- * For Option/Result-like variants, extracts via `unwrap`/`unwrapErr`.
- * For other discriminated unions, falls back to the narrowed variant itself.
- */
-type GetInnerType<T, Tag extends string> = Tag extends "Some"
-  ? T extends Option<infer V>
+/** Built-in containers expose payloads; custom unions expose their variant. */
+type GetInnerType<T, Tag extends string> = T extends
+  | OldOption<infer V, Mode>
+  | ExperimentalOption<infer V>
+  ? Tag extends "Some"
     ? V
-    : T extends OldOption<infer V>
+    : T
+  : T extends
+        | OldResult<infer V, infer E, Mode>
+        | ExperimentalResult<infer V, infer E>
+    ? Tag extends "Ok"
       ? V
-      : unknown
-  : Tag extends "Ok"
-    ? T extends Result<infer V, unknown>
-      ? V
-      : T extends OldResult<infer V, unknown>
-        ? V
-        : unknown
-    : Tag extends "Err"
-      ? T extends Result<unknown, infer E>
+      : Tag extends "Err"
         ? E
-        : T extends OldResult<unknown, infer E>
-          ? E
-          : unknown
-      : ExtractByTag<T, Tag> extends { unwrap(): infer V }
-        ? V
-        : unknown
+        : T
+    : ExtractByTag<T, Tag>
 
-type MatchInput<T, Tag extends string> = Tag extends "Some"
-  ? T extends Option<infer V>
-    ? V
-    : T extends OldOption<infer V>
-      ? V
-      : ExtractByTag<T, Tag>
-  : Tag extends "Ok"
-    ? T extends Result<infer V, unknown>
-      ? V
-      : T extends OldResult<infer V, unknown>
-        ? V
-        : ExtractByTag<T, Tag>
-    : Tag extends "Err"
-      ? T extends Result<unknown, infer E>
-        ? E
-        : T extends OldResult<unknown, infer E>
-          ? E
-          : ExtractByTag<T, Tag>
-      : ExtractByTag<T, Tag>
+type MatchInput<T, Tag extends string> = GetInnerType<T, Tag>
 
-type HasPromiseLikePayloadForTag<T, Tag extends string> =
-  Tag extends GetTags<T>
-    ? IsExactlyUnknown<GetInnerType<T, Tag>> extends true
+type HasPromiseLikePayload<T> = true extends (
+  T extends OldOption<unknown, infer M>
+    ? M extends "sync"
       ? false
-      : IsPromiseLike<GetInnerType<T, Tag>>
-    : false
-
-type HasPromiseLikePayload<T> = true extends
-  | HasPromiseLikePayloadForTag<T, "Some">
-  | HasPromiseLikePayloadForTag<T, "Ok">
-  | HasPromiseLikePayloadForTag<T, "Err">
+      : true
+    : T extends OldResult<unknown, infer E, infer M>
+      ? (M extends "sync" ? false : true) | IsPromiseLike<E>
+      : T extends ExperimentalOption<infer V>
+        ? IsPromiseLike<V>
+        : T extends ExperimentalResult<infer V, infer E>
+          ? IsPromiseLike<V> | IsPromiseLike<E>
+          : false
+)
   ? true
   : false
 
@@ -403,11 +372,25 @@ export const P = {
  */
 type MatchHandler<T, R> = (value: T) => R
 
+// Open key sets (string or a template index signature) require no particular key.
+// One dynamic registration cannot cover such a set or a union of literal tags.
+type Covered<Tag extends string, Whole = Tag> =
+  {} extends Record<Tag, unknown>
+    ? never
+    : Tag extends unknown
+      ? [Whole] extends [Tag]
+        ? Tag
+        : never
+      : never
+
+const WHEN = Symbol("when")
+const WILDCARD = Symbol("wildcard")
+
 /**
  * Internal case representation stored by the builder.
  */
 interface MatchCase<T, R> {
-  readonly tag: string
+  readonly tag: string | typeof WHEN | typeof WILDCARD
   readonly predicate?: (val: unknown) => boolean
   readonly handler: MatchHandler<T, R>
 }
@@ -434,7 +417,7 @@ interface MatchBuilder<T, Matched extends string, Returns> {
   with<Tag extends Exclude<GetTags<T>, Matched>, R>(
     tag: Tag,
     handler: MatchHandler<MatchInput<T, Tag>, R>,
-  ): MatchBuilder<T, Matched | Tag, Returns | R>
+  ): MatchBuilder<T, Matched | Covered<Tag>, Returns | R>
 
   /**
    * Add a pattern match case using a Pattern object without predicate.
@@ -451,12 +434,11 @@ interface MatchBuilder<T, Matched extends string, Returns> {
   with<Tag extends Exclude<GetTags<T>, Matched>, R>(
     pattern: BasePattern<Tag> & { readonly _hasPredicate: false },
     handler: MatchHandler<MatchInput<T, Tag>, R>,
-  ): MatchBuilder<T, Matched | Tag, Returns | R>
+  ): MatchBuilder<T, Matched | Covered<Tag>, Returns | R>
 
   /**
    * Add a pattern match case using a Pattern object with predicate guard.
    * This variant does NOT consume the tag (allows multiple guarded patterns).
-   * The predicate and handler receive the same payload or narrowed tagged object.
    *
    * @example
    * ```ts
@@ -505,7 +487,7 @@ interface MatchBuilder<T, Matched extends string, Returns> {
 
   /**
    * Finalize the match, requiring all cases to be handled.
-   * Returns a compile-time error type if cases are missing.
+   * Missing cases make this call invalid at compile time.
    *
    * @example
    * ```ts
@@ -521,9 +503,11 @@ interface MatchBuilder<T, Matched extends string, Returns> {
    *   .exhaustive();
    * ```
    */
-  exhaustive(): [Exclude<GetTags<T>, Matched>] extends [never]
-    ? Returns
-    : ExhaustiveError<Exclude<GetTags<T>, Matched>>
+  exhaustive(
+    ...missing: [Exclude<GetTags<T>, Matched>] extends [never]
+      ? []
+      : [error: ExhaustiveError<Exclude<GetTags<T>, Matched>>]
+  ): Returns
 
   /**
    * Finalize the match with a fallback for unhandled cases.
@@ -562,7 +546,11 @@ class MatchBuilderImpl<
   // biome-ignore lint/suspicious/noExplicitAny: internal implementation flexibility
   with(tagOrPattern: any, handler: any): any {
     const tag =
-      typeof tagOrPattern === "string" ? tagOrPattern : tagOrPattern._patternTag
+      typeof tagOrPattern === "string"
+        ? tagOrPattern
+        : tagOrPattern._patternTag === "_"
+          ? WILDCARD
+          : tagOrPattern._patternTag
     const predicate =
       typeof tagOrPattern === "object" && "predicate" in tagOrPattern
         ? (tagOrPattern.predicate as ((val: unknown) => boolean) | undefined)
@@ -580,7 +568,7 @@ class MatchBuilderImpl<
   // biome-ignore lint/suspicious/noExplicitAny: internal implementation flexibility
   when(predicate: any, handler: any): any {
     const newCase: MatchCase<unknown, unknown> = {
-      tag: "_when",
+      tag: WHEN,
       predicate: predicate as (val: unknown) => boolean,
       handler: handler as MatchHandler<unknown, unknown>,
     }
@@ -588,9 +576,8 @@ class MatchBuilderImpl<
     return new MatchBuilderImpl(this.#value, [...this.#cases, newCase])
   }
 
-  // biome-ignore lint/suspicious/noExplicitAny: internal implementation flexibility
-  exhaustive(): any {
-    return this.#execute()
+  exhaustive(): _Returns {
+    return this.#execute() as _Returns
   }
 
   // biome-ignore lint/suspicious/noExplicitAny: internal implementation flexibility
@@ -604,7 +591,7 @@ class MatchBuilderImpl<
 
     // First, try predicate-based cases (when)
     for (const c of this.#cases) {
-      if (c.tag === "_when" && c.predicate?.(value)) {
+      if (c.tag === WHEN && c.predicate?.(value)) {
         return c.handler(value)
       }
     }
@@ -629,7 +616,7 @@ class MatchBuilderImpl<
 
     // Check for wildcard pattern
     for (const c of this.#cases) {
-      if (c.tag === "_") {
+      if (c.tag === WILDCARD) {
         return c.handler(value)
       }
     }
@@ -644,25 +631,22 @@ class MatchBuilderImpl<
   }
 
   #extractInnerValue(value: T): unknown {
-    // For Option: extract the value for Some; for None, return the original object
-    // For Result: extract the value for Ok, extract the error for Err
-    if ("unwrap" in value && typeof value.unwrap === "function") {
-      if (value._tag === "Some" || value._tag === "Ok") {
-        try {
-          return (value as unknown as { unwrap: () => unknown }).unwrap()
-        } catch {
-          return undefined
-        }
+    if (value instanceof OldOption || value instanceof OldResult) {
+      const state = value[STATE]
+      if (state instanceof Promise) {
+        throw new TypeError(
+          "Settle the Option/Result via toPromise() before matching.",
+        )
       }
-      if (value._tag === "Err" && "unwrapErr" in value) {
-        try {
-          return (value as unknown as { unwrapErr: () => unknown }).unwrapErr()
-        } catch {
-          return undefined
-        }
-      }
+      if (state.ok) return state.value
+      return value instanceof OldResult ? state.error : value
     }
-    // For other discriminated unions, return the whole value
+    if (value instanceof ExperimentalOption) {
+      return value.isSome() ? value.unwrap() : value
+    }
+    if (value instanceof ExperimentalResult) {
+      return value.isOk() ? value.unwrap() : value.unwrapErr()
+    }
     return value
   }
 }
@@ -683,72 +667,29 @@ export class UnmatchedCaseError extends Error {
   }
 }
 
-function isPromiseLikeValue(value: unknown): value is PromiseLike<unknown> {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "then" in value &&
-    typeof (value as { then: unknown }).then === "function"
-  )
-}
-
 function getEffectiveTag(value: MatchableValue): string {
   if (
-    "isNone" in value &&
-    typeof value.isNone === "function" &&
-    value.isNone()
+    (value instanceof OldOption || value instanceof OldResult) &&
+    value.isPending()
   ) {
-    return "None"
+    throw new TypeError(
+      "Settle the Option/Result via toPromise() before matching.",
+    )
   }
-
-  if (
-    "isSome" in value &&
-    typeof value.isSome === "function" &&
-    value.isSome()
-  ) {
-    return "Some"
-  }
-
-  if ("isErr" in value && typeof value.isErr === "function" && value.isErr()) {
-    return "Err"
-  }
-
-  if ("isOk" in value && typeof value.isOk === "function" && value.isOk()) {
-    return "Ok"
-  }
-
   return value._tag
 }
 
 function hasPromiseLikeInnerValue(value: MatchableValue): boolean {
-  const tag = getEffectiveTag(value)
-
-  if (
-    (tag === "Some" || tag === "Ok") &&
-    "unwrap" in value &&
-    typeof value.unwrap === "function"
-  ) {
-    try {
-      return isPromiseLikeValue((value as { unwrap: () => unknown }).unwrap())
-    } catch {
-      return false
-    }
+  if (value instanceof OldOption || value instanceof OldResult) {
+    const state = value[STATE]
+    return isPromiseLike(state) || (!state.ok && isPromiseLike(state.error))
   }
-
-  if (
-    tag === "Err" &&
-    "unwrapErr" in value &&
-    typeof value.unwrapErr === "function"
-  ) {
-    try {
-      return isPromiseLikeValue(
-        (value as { unwrapErr: () => unknown }).unwrapErr(),
-      )
-    } catch {
-      return false
-    }
+  if (value instanceof ExperimentalOption) {
+    return value.isSome() && isPromiseLike(value.unwrap())
   }
-
+  if (value instanceof ExperimentalResult) {
+    return isPromiseLike(value.isOk() ? value.unwrap() : value.unwrapErr())
+  }
   return false
 }
 
@@ -761,10 +702,9 @@ function hasPromiseLikeInnerValue(value: MatchableValue): boolean {
  *
  * Supports `Option`, `Result`, and any type with a `_tag` discriminant.
  *
- * `match()` is synchronous. It rejects Promise-like inner payloads
- * (for example `Result<Promise<T>, E>` and `Option<Promise<T>>`).
- * Settle first (for stable types) via `toPromise()` and then match
- * the settled value.
+ * `match()` is synchronous. Stable containers with async or mixed execution
+ * modes must be settled via `toPromise()` first. Experimental containers must
+ * not contain Promise-like payloads.
  *
  * @template T - The discriminated union type to match
  * @param value - The value to pattern match on
@@ -823,7 +763,7 @@ export function match<T extends MatchableValue>(
     )
   }
 
-  return new MatchBuilderImpl(value, []) as MatchBuilder<T, never, never>
+  return new MatchBuilderImpl<T, never, never>(value)
 }
 
 // =============================================================================
@@ -846,11 +786,26 @@ export function match<T extends MatchableValue>(
  * match(result).with("Ok", ...).with("Err", ...).exhaustive();
  * ```
  */
-export const matchRes = <T, E, U>(
-  r: LegacyResult<T, E>,
+export function matchRes<T, E, M extends Mode, U, V>(
+  r: OldResult<T, E, M>,
+  branches: { Ok: (val: T) => U; Err: (err: E) => V },
+): Resolve<
+  Join<
+    M,
+    ModeOf<
+      ([T] extends [never] ? never : U) | ([E] extends [never] ? never : V)
+    >
+  >,
+  Awaited<([T] extends [never] ? never : U) | ([E] extends [never] ? never : V)>
+>
+export function matchRes<T, E, U>(
+  r: ExperimentalResult<T, E>,
   branches: { Ok: (val: T) => U; Err: (err: E) => U },
-): U => {
-  return r.match(branches)
+): U
+export function matchRes(r: unknown, branches: unknown): unknown {
+  // The overloads guarantee that these branches belong to this container.
+  const container = r as { match(branches: unknown): unknown }
+  return container.match(branches)
 }
 
 /**
@@ -869,11 +824,21 @@ export const matchRes = <T, E, U>(
  * match(option).with("Some", ...).with("None", ...).exhaustive();
  * ```
  */
-export const matchOpt = <T, U>(
-  o: LegacyOption<T>,
+export function matchOpt<T, M extends Mode, S extends boolean, U, V>(
+  o: OldOption<T, M, S>,
+  branches: { Some: (val: T) => U; None: () => V },
+): Resolve<
+  Join<M, ModeOf<(S extends false ? never : U) | (S extends true ? never : V)>>,
+  Awaited<(S extends false ? never : U) | (S extends true ? never : V)>
+>
+export function matchOpt<T, U>(
+  o: ExperimentalOption<T>,
   branches: { Some: (val: T) => U; None: () => U },
-): U => {
-  return o.match(branches)
+): U
+export function matchOpt(o: unknown, branches: unknown): unknown {
+  // The overloads guarantee that these branches belong to this container.
+  const container = o as { match(branches: unknown): unknown }
+  return container.match(branches)
 }
 
 /**

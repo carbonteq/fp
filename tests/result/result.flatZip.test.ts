@@ -58,13 +58,13 @@ const tupleAsyncDoubleResIt = async (
 
 const tupleDoubleResPromiseIt = (
   value: NestedTuple<number>,
-): Result<Promise<NestedTuple<number>>, unknown> => {
+): Result<NestedTuple<number>, unknown, "async"> => {
   return Result.Ok(Promise.resolve(recursivelyTransform(value, doubleIt)))
 }
 
 const tupleAsyncDoubleResPromiseIt = async (
   value: NestedTuple<number>,
-): Promise<Result<Promise<NestedTuple<number>>, unknown>> => {
+): Promise<Result<NestedTuple<number>, unknown, "async">> => {
   return Result.Ok(Promise.resolve(recursivelyTransform(value, doubleIt)))
 }
 
@@ -679,7 +679,7 @@ describe("Result.flatZip behavior", () => {
       const r1 = await r.flatZip(mockerA).toPromise()
       const r2 = await r.flatZip(mockerB).toPromise()
 
-      expect(r.isOk()).toBeTrue()
+      expect(r.isPending()).toBeTrue()
       expect(r1.isOk()).toBeTrue()
       expect(r2.isErr()).toBeTrue()
       expect(await r.unwrap()).toBe(2)
@@ -696,7 +696,7 @@ describe("Result.flatZip behavior", () => {
       const r1 = await r.flatZip(mockerA).toPromise()
       const r2 = await r.flatZip(mockerB).toPromise()
 
-      expect(r.isOk()).toBeTrue()
+      expect(r.isPending()).toBeTrue()
       expect(r1.isOk()).toBeTrue()
       expect(r2.isErr()).toBeTrue()
       expect(await r.unwrap()).toBe(2)

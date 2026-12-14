@@ -207,7 +207,7 @@ describe("Result.zip behavior", () => {
       const r2 = await r.zip(mockerB).toPromise()
       const r3 = await r.flatMap(mockerC).toPromise()
 
-      expect(r.isOk()).toBeTrue()
+      expect(r.isPending()).toBeTrue()
       expect(r1.isOk()).toBeTrue()
       expect(r2.isOk()).toBeTrue()
       expect(r3.isErr()).toBeTrue()
@@ -229,7 +229,7 @@ describe("Result.zip behavior", () => {
       const r2 = await r.zip(mockerB).toPromise()
       const r3 = await r.flatMap(mockerC).toPromise()
 
-      expect(r.isOk()).toBeTrue()
+      expect(r.isPending()).toBeTrue()
       expect(r1.isOk()).toBeTrue()
       expect(r2.isOk()).toBeTrue()
       expect(r3.isErr()).toBeTrue()

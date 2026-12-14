@@ -372,25 +372,17 @@ describe("Flow.genAdapter type inference with $.fail", () => {
 // ============================================================================
 
 describe("Flow.asyncGenAdapter type inference with $.fail", () => {
-  test("keeps errors unknown with $.fail async", async () => {
+  test("infers error type from $.fail async", async () => {
     const result = await XFlow.asyncGenAdapter(async function* ($) {
       yield* $.fail(new ValidationError())
       return 1
     })
 
-    expectTypeOf(result).toEqualTypeOf<Result<number, unknown>>()
-    const error = result.unwrapErr()
-    expectTypeOf(error).toEqualTypeOf<unknown>()
-    // @ts-expect-error Unknown errors require narrowing before property access.
-    error.message
-    if (error instanceof ValidationError) {
-      expectTypeOf(error).toEqualTypeOf<ValidationError>()
-      expect(error.message).toBeDefined()
-    }
+    expectTypeOf(result).toEqualTypeOf<Result<number, ValidationError>>()
     expect(result.isErr()).toBe(true)
   })
 
-  test("keeps errors unknown with Promise and $.fail", async () => {
+  test("infers union with Promise and $.fail", async () => {
     const fetchData = async (): Promise<Result<string, NetworkError>> =>
       Result.Ok("data that is long enough")
 
@@ -402,11 +394,13 @@ describe("Flow.asyncGenAdapter type inference with $.fail", () => {
       return data
     })
 
-    expectTypeOf(result).toEqualTypeOf<Result<string, unknown>>()
+    expectTypeOf(result).toEqualTypeOf<
+      Result<string, unknown>
+    >()
     expect(result.isOk()).toBe(true)
   })
 
-  test("keeps errors unknown in real-world scenario", async () => {
+  test("infers complex union in real-world scenario", async () => {
     const fetchUser = async (
       id: number,
     ): Promise<Result<{ name: string }, NotFoundError>> =>

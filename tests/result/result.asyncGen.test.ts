@@ -22,18 +22,17 @@ describe("Result.asyncGen", () => {
     expect(result.unwrap()).toBe(1)
   })
 
-  it("should preserve promise payloads during synchronous delegation", async () => {
-    const promise = Promise.resolve(1)
-    const result = Result.gen(function* () {
-      const value = yield* Result.Ok(promise)
-      expectTypeOf(value).toEqualTypeOf<Promise<number>>()
-      expect(value).toBeInstanceOf(Promise)
-      return value
-    })
-
-    expectTypeOf(result.unwrap()).toEqualTypeOf<Promise<number>>()
-    expect(result.unwrap()).toBeInstanceOf(Promise)
-    expect(await result.unwrap()).toBe(1)
+  it("rejects async effects during synchronous delegation", () => {
+    const continued = mock()
+    expect(() =>
+      // @ts-expect-error Synchronous generators cannot delegate async Results.
+      Result.gen(function* () {
+        yield* Result.Ok(Promise.resolve(1))
+        continued()
+        return 1
+      }),
+    ).toThrow(new TypeError("Pending computation: use asyncGen or Flow.asyncGen"))
+    expect(continued).not.toHaveBeenCalled()
   })
 
   it("should preserve a pending Err's identity without continuing the body", async () => {
