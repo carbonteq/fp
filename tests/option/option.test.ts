@@ -21,9 +21,9 @@ describe("Option fallbacks", () => {
     const promised = pendingNone.unwrapOr(Promise.resolve(2))
     const lazyPlain = pendingNone.unwrapOrElse(plainFactory)
     const lazyPromised = pendingNone.unwrapOrElse(promisedFactory)
-    expectTypeOf(plain).toEqualTypeOf<number | Promise<number>>()
+    expectTypeOf(plain).toEqualTypeOf<Promise<number>>()
     expectTypeOf(promised).toEqualTypeOf<Promise<number>>()
-    expectTypeOf(lazyPlain).toEqualTypeOf<number | Promise<number>>()
+    expectTypeOf(lazyPlain).toEqualTypeOf<Promise<number>>()
     expectTypeOf(lazyPromised).toEqualTypeOf<Promise<number>>()
     expect(plain).toBeInstanceOf(Promise)
     expect(promised).toBeInstanceOf(Promise)
@@ -70,28 +70,27 @@ describe("Option fallbacks", () => {
     expectTypeOf(syncNone.unwrapOrElse(() => 0)).toEqualTypeOf<number>()
   })
 
-  it("retains the promise payload type after narrowing settled absence", async () => {
+  it("keeps pending containers immutable while exposing settled absence", async () => {
     const source = Option.fromPromise(Promise.resolve<Option<number>>(Option.None))
-    await source.toPromise()
-    expect(source.isNone()).toBe(true)
-    if (source.isNone()) {
-      const fallback = source.unwrapOr(0)
-      const lazyFallback = source.unwrapOrElse(() => 1)
-      expectTypeOf(fallback).toEqualTypeOf<number | Promise<number>>()
-      expectTypeOf(lazyFallback).toEqualTypeOf<number | Promise<number>>()
-      expectTypeOf(source.unwrapOr(Promise.resolve(2))).toEqualTypeOf<Promise<number>>()
-      expectTypeOf(source.unwrapOrElse(() => Promise.resolve(3))).toEqualTypeOf<Promise<number>>()
-      expect(fallback).toBeInstanceOf(Promise)
-      expect(lazyFallback).toBeInstanceOf(Promise)
-      expect(await fallback).toBe(0)
-      expect(await lazyFallback).toBe(1)
-      const invalidNarrowedUsage = () => {
-        // @ts-expect-error Settled absence does not remove the stored promise.
-        source.unwrapOr(0).toFixed()
-        // @ts-expect-error A lazy fallback also retains the possible promise.
-        source.unwrapOrElse(() => 0).toFixed()
-      }
-      void invalidNarrowedUsage
+    const settled = await source.toPromise()
+    expect(source.isPending()).toBe(true)
+    expect(source.isNone()).toBe(false)
+    expect(settled.isNone()).toBe(true)
+    const fallback = source.unwrapOr(0)
+    const lazyFallback = source.unwrapOrElse(() => 1)
+    expectTypeOf(fallback).toEqualTypeOf<Promise<number>>()
+    expectTypeOf(lazyFallback).toEqualTypeOf<Promise<number>>()
+    expectTypeOf(source.unwrapOr(Promise.resolve(2))).toEqualTypeOf<Promise<number>>()
+    expectTypeOf(source.unwrapOrElse(() => Promise.resolve(3))).toEqualTypeOf<Promise<number>>()
+    expect(fallback).toBeInstanceOf(Promise)
+    expect(lazyFallback).toBeInstanceOf(Promise)
+    expect(await fallback).toBe(0)
+    expect(await lazyFallback).toBe(1)
+    if (settled.isNone()) {
+      expectTypeOf(settled.unwrapOr(0)).toEqualTypeOf<number>()
+      expectTypeOf(settled.unwrapOrElse(() => 1)).toEqualTypeOf<number>()
+      expect(settled.unwrapOr(0)).toBe(0)
+      expect(settled.unwrapOrElse(() => 1)).toBe(1)
     }
     const none = Option.None
     if (none.isNone()) {
@@ -102,57 +101,52 @@ describe("Option fallbacks", () => {
     }
   })
 
-  it("types direct and widened None without promising a synchronous fallback", async () => {
-    const widenedNone: Option<Promise<number>> = Option.None
+  it("types fallbacks independently from payloads and tracks their async mode", async () => {
+    const widenedNone: Option<number> = Option.None
     const plain = widenedNone.unwrapOr(1)
     const lazy = widenedNone.unwrapOrElse(() => 2)
     const promised = widenedNone.unwrapOr(Promise.resolve(3))
     const lazyPromised = widenedNone.unwrapOrElse(() => Promise.resolve(4))
-    expectTypeOf(plain).toEqualTypeOf<number | Promise<number>>()
-    expectTypeOf(lazy).toEqualTypeOf<number | Promise<number>>()
-    expectTypeOf(promised).toEqualTypeOf<Promise<number>>()
-    expectTypeOf(lazyPromised).toEqualTypeOf<Promise<number>>()
+    expectTypeOf(plain).toEqualTypeOf<number>()
+    expectTypeOf(lazy).toEqualTypeOf<number>()
+    expectTypeOf(promised).toEqualTypeOf<number | Promise<number>>()
+    expectTypeOf(lazyPromised).toEqualTypeOf<number | Promise<number>>()
     expect(plain).toBe(1)
     expect(lazy).toBe(2)
     expect(promised).toBeInstanceOf(Promise)
     expect(lazyPromised).toBeInstanceOf(Promise)
     expect(await promised).toBe(3)
     expect(await lazyPromised).toBe(4)
-    const none: Option<never> = Option.None
+    const none = Option.None
     expectTypeOf(none.unwrapOr("missing")).toEqualTypeOf<string>()
     expectTypeOf(none.unwrapOrElse(() => "missing")).toEqualTypeOf<string>()
     expectTypeOf(none.unwrapOr(Promise.resolve(0))).toEqualTypeOf<Promise<number>>()
-    expectTypeOf(none.unwrapOrElse(() => Promise.resolve(0))).toEqualTypeOf<
-      Promise<number>
-    >()
-    const union: number | Promise<number> = plain
-    expectTypeOf(widenedNone.unwrapOr(union)).toEqualTypeOf<
-      number | Promise<number>
-    >()
-    expectTypeOf(widenedNone.unwrapOrElse(() => union)).toEqualTypeOf<
-      number | Promise<number>
-    >()
-
-    const invalidFallbacks = (asyncOption: Option<Promise<number>>, syncOption: Option<number>) => {
-      // @ts-expect-error A resolved fallback must match the resolved payload.
-      asyncOption.unwrapOr("wrong")
-      // @ts-expect-error A promised fallback must match the resolved payload.
-      asyncOption.unwrapOr(Promise.resolve("wrong"))
-      // @ts-expect-error A factory must return the resolved payload type.
-      asyncOption.unwrapOrElse(() => "wrong")
-      // @ts-expect-error A promised factory must match the resolved payload.
-      asyncOption.unwrapOrElse(() => Promise.resolve("wrong"))
-      // @ts-expect-error Synchronous options do not accept promised fallbacks.
-      syncOption.unwrapOr(Promise.resolve(0))
-      // @ts-expect-error Synchronous options retain their payload type.
-      syncOption.unwrapOrElse(() => "wrong")
-      const nested: Option<Promise<Promise<number>>> = Option.None
-      expectTypeOf(nested.unwrapOr(0)).toEqualTypeOf<number | Promise<number>>()
-      expectTypeOf(nested.unwrapOr(Promise.resolve(0))).toEqualTypeOf<Promise<number>>()
-      expectTypeOf(nested.unwrapOrElse(() => 0)).toEqualTypeOf<number | Promise<number>>()
-      expectTypeOf(nested.unwrapOrElse(() => Promise.resolve(0))).toEqualTypeOf<Promise<number>>()
+    expectTypeOf(none.unwrapOrElse(() => Promise.resolve(0))).toEqualTypeOf<Promise<number>>()
+    const union = (value: number | Promise<number>) => {
+      expectTypeOf(widenedNone.unwrapOr(value)).toEqualTypeOf<number | Promise<number>>()
+      expectTypeOf(widenedNone.unwrapOrElse(() => value)).toEqualTypeOf<number | Promise<number>>()
     }
-    void invalidFallbacks
+    union(0)
+    union(Promise.resolve(0))
+
+    const independentFallbacks = (asyncOption: Option<number, "async">, syncOption: Option<number>) => {
+      expectTypeOf(asyncOption.unwrapOr("missing")).toEqualTypeOf<Promise<number | string>>()
+      expectTypeOf(asyncOption.unwrapOr(Promise.resolve("missing"))).toEqualTypeOf<Promise<number | string>>()
+      expectTypeOf(asyncOption.unwrapOrElse(() => "missing")).toEqualTypeOf<Promise<number | string>>()
+      expectTypeOf(asyncOption.unwrapOrElse(() => Promise.resolve("missing"))).toEqualTypeOf<Promise<number | string>>()
+      expectTypeOf(syncOption.unwrapOr(Promise.resolve(0))).toEqualTypeOf<number | Promise<number>>()
+      expectTypeOf(syncOption.unwrapOrElse(() => "missing")).toEqualTypeOf<number | string>()
+    }
+    independentFallbacks(Option.Some(Promise.resolve(1)), Option.Some(1))
+    independentFallbacks(Option.fromPromise(Promise.resolve<Option<number>>(Option.None)), Option.None)
+    const nested = Option.Some(Promise.resolve(Promise.resolve(5)))
+    expectTypeOf(nested.unwrapOr(0)).toEqualTypeOf<Promise<number>>()
+    expectTypeOf(nested.unwrapOr(Promise.resolve(0))).toEqualTypeOf<Promise<number>>()
+    expectTypeOf(nested.unwrapOrElse(() => 0)).toEqualTypeOf<Promise<number>>()
+    expectTypeOf(nested.unwrapOrElse(() => Promise.resolve(0))).toEqualTypeOf<Promise<number>>()
+    expect(await nested.unwrap()).toBe(5)
+    expect(await widenedNone.unwrapOr("missing")).toBe("missing")
+    expect(await widenedNone.unwrapOrElse(() => Promise.resolve("missing"))).toBe("missing")
   })
 
   it("preserves raw rejection without invoking the fallback factory", async () => {
@@ -179,7 +173,7 @@ describe("Option.toResult", () => {
     const converted = source.toResult(error)
     const mapper = mock((value: number) => value * 2)
     const mapped = converted.map(mapper)
-    expectTypeOf(converted).toEqualTypeOf<Result<Promise<number>, Error>>()
+    expectTypeOf(converted).toEqualTypeOf<Result<number, Error, "async">>()
     const unwrapRejection = converted.unwrap().catch((reason: unknown) => reason)
 
     resolve(Option.None)
@@ -979,7 +973,7 @@ describe("Option type inference", () => {
 
     it("selects pending successes before later synchronous candidates without waiting for suffixes", async () => {
       const { promise: first, resolve } = Promise.withResolvers<number>()
-      const selected = Option.any<number | Promise<number>>(
+      const selected = Option.any(
         Option.Some(first),
         Option.Some(2),
         Option.Some(new Promise<number>(() => {})),
@@ -991,7 +985,7 @@ describe("Option type inference", () => {
     it("selects a later synchronous candidate after pending absence", async () => {
       const { promise, resolve } = Promise.withResolvers<Option<number>>()
       const first = Option.fromPromise(promise)
-      const selected = Option.any<number | Promise<number>>(first, Option.Some(2))
+      const selected = Option.any(first, Option.Some(2))
       resolve(Option.None)
       expect(await selected.unwrap()).toBe(2)
     })
@@ -1010,7 +1004,10 @@ describe("Option type inference", () => {
 
     it("keeps the synchronous fast path", () => {
       const first = Option.Some(1)
-      expect(Option.any(first, Option.Some(2))).toBe(first)
+      const selected = Option.any(first, Option.Some(2))
+      expectTypeOf(selected).toEqualTypeOf<Option<number>>()
+      expect(selected.isPending()).toBe(false)
+      expect(selected.unwrap()).toBe(1)
     })
   })
 

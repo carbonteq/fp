@@ -62,11 +62,11 @@ describe("Result.fromPromise nested async Results", () => {
     const wrapped = Result.fromPromise(Promise.resolve(inner))
     const settled = wrapped.toPromise()
 
-    expect(wrapped.isOk()).toBeTrue()
+    expect(wrapped.isPending()).toBeTrue()
     resolve(Result.Err(error))
 
     expect((await settled).unwrapErr()).toBe(error)
-    expect(wrapped.isErr()).toBeTrue()
+    expect(wrapped.isPending()).toBeTrue()
     expect(await wrapped.unwrapErr()).toBe(error)
   })
 
@@ -137,7 +137,7 @@ describe("Result.fromPromise nested async Results", () => {
 
     expect(settled.isErr()).toBeTrue()
     expect(settled.unwrapErr()).toBeUndefined()
-    expect(wrapped.isErr()).toBeTrue()
+    expect(wrapped.isPending()).toBeTrue()
     expect(await wrapped.unwrapErr()).toBeUndefined()
   })
 })

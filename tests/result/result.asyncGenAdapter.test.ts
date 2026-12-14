@@ -27,18 +27,17 @@ describe("Result.asyncGenAdapter", () => {
     expect(result.unwrap()).toBe(1)
   })
 
-  it("should preserve promise payloads through the synchronous adapter", async () => {
-    const promise = Promise.resolve(1)
-    const result = Result.genAdapter(function* ($) {
-      const value = yield* $(Result.Ok(promise))
-      expectTypeOf(value).toEqualTypeOf<Promise<number>>()
-      expect(value).toBeInstanceOf(Promise)
-      return value
-    })
-
-    expectTypeOf(result.unwrap()).toEqualTypeOf<Promise<number>>()
-    expect(result.unwrap()).toBeInstanceOf(Promise)
-    expect(await result.unwrap()).toBe(1)
+  it("rejects async effects through the synchronous adapter", () => {
+    const continued = mock()
+    expect(() =>
+      Result.genAdapter(function* ($) {
+        // @ts-expect-error Synchronous adapters cannot delegate async Results.
+        yield* $(Result.Ok(Promise.resolve(1)))
+        continued()
+        return 1
+      }),
+    ).toThrow(new TypeError("Pending computation: use asyncGen or Flow.asyncGen"))
+    expect(continued).not.toHaveBeenCalled()
   })
 
   it("should preserve a pending Err inside Promise<Result> without continuing the body", async () => {

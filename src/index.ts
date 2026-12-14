@@ -8,4 +8,9 @@ export * from "./result.js"
 export { ExperimentalResult } from "./result-experimental.js"
 export * from "./tuple.js"
 export * from "./unit.js"
-export { CapturedTrace, isCapturedTrace, isPromiseLike } from "./utils.js"
+export {
+  CapturedTrace,
+  isCapturedTrace,
+  isPromiseLike,
+  plainData,
+} from "./utils.js"

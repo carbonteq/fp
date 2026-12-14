@@ -395,3 +395,52 @@ test("an unrelated final overload cannot dictate a mapper's result", async () =>
   expect(await pending).toBe(2)
   expect(await Option.Some(1).map<Promise<number>>(convert).unwrap()).toBe(2)
 })
+
+test("rejected cleanup effects unwind nested finally blocks", async () => {
+  const failure = new Error("cleanup")
+  const events: string[] = []
+  const direct = Result.asyncGen(async function* () {
+    try {
+      yield* Result.Err("stop")
+    } finally {
+      try {
+        yield* Result.Ok(Promise.reject(failure))
+      } finally {
+        events.push(yield* Result.Ok(Promise.resolve("direct")))
+      }
+    }
+  })
+  expect((await direct).unwrapErr()).toBe("stop")
+  const adapted = Flow.asyncGenAdapter(async function* ($) {
+    try {
+      yield* $(Result.Err("stop"))
+    } finally {
+      try {
+        yield* $(Result.Ok(Promise.reject(failure)))
+      } finally {
+        events.push("adapter")
+      }
+    }
+  })
+  expect((await adapted).unwrapErr()).toBe("stop")
+  expect(events).toEqual(["direct", "adapter"])
+})
+
+test("an open template tag requires a fallback, unlike a finite set of tags", () => {
+  type Event = { _tag: `user:${string}` }
+  function run(event: Event, tag: Event["_tag"]) {
+    const builder = match(event).with(tag, () => "hit")
+    // @ts-expect-error One registered string cannot cover an open template.
+    const incomplete = () => builder.exhaustive()
+    return builder.otherwise(() => "miss")
+  }
+  expect(run({ _tag: "user:deleted" }, "user:created")).toBe("miss")
+  expect(run({ _tag: "user:created" }, "user:created")).toBe("hit")
+  function finite(event: { _tag: `user:${"created" | "deleted"}` }) {
+    return match(event)
+      .with("user:created", () => 1)
+      .with("user:deleted", () => 2)
+      .exhaustive()
+  }
+  expect(finite({ _tag: "user:deleted" })).toBe(2)
+})

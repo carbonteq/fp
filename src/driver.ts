@@ -1,5 +1,5 @@
 import { type Outcome, type State, success } from "./outcome.js"
-import { isPromiseLike } from "./utils.js"
+import { closeAsyncGenerator, closeGenerator, isPromiseLike } from "./utils.js"
 
 function settled<E>(outcome: State<unknown, E>) {
   if (isPromiseLike(outcome))
@@ -22,13 +22,10 @@ export function run<Y, T, E>(
     return success(step.value)
   } finally {
     if (!step.done) {
-      step = iterator.return(undefined as T)
-      while (!step.done) {
-        const cleanup = settled(inspect(step.value))
-        step = cleanup.ok
-          ? iterator.next(cleanup.value)
-          : iterator.return(undefined as T)
-      }
+      closeGenerator(iterator, (effect) => {
+        const outcome = settled(inspect(effect as Y))
+        return outcome.ok ? outcome.value : undefined
+      })
     }
   }
 }
@@ -47,13 +44,10 @@ export async function runAsync<Y, T, E>(
     return success(step.value)
   } finally {
     if (!step.done) {
-      step = await iterator.return(undefined as T)
-      while (!step.done) {
-        const cleanup = await inspect(step.value)
-        step = cleanup.ok
-          ? await iterator.next(cleanup.value)
-          : await iterator.return(undefined as T)
-      }
+      await closeAsyncGenerator(iterator, async (effect) => {
+        const outcome = await inspect(effect as Y)
+        return outcome.ok ? outcome.value : undefined
+      })
     }
   }
 }

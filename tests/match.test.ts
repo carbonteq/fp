@@ -12,8 +12,6 @@ import {
   Result as StableResult,
   UnmatchedCaseError,
 } from "@/index.js"
-import { Option as StableOption } from "@/option.js"
-import { Result as StableResult } from "@/result.js"
 
 describe("match Result (legacy)", () => {
   it("should run Ok handler on Ok values", () => {
@@ -435,24 +433,24 @@ describe("match() builder - predicate guards", () => {
     }
   })
 
-  it("should reject narrow predicates and handlers for unknown payloads", () => {
+  it("should reject narrow predicates and handlers for unknown payloads", async () => {
     if (false) {
       // @ts-expect-error Unknown Some payloads cannot require strings.
       match(Option.Some<unknown>("text")).with(P.Some((value: string) => value.length > 0), () => 0)
       // @ts-expect-error Unknown Some payloads cannot require numeric handlers.
       match(Option.Some<unknown>("text")).with(P.Some((_: unknown) => true), (value: number) => value.toFixed())
       // @ts-expect-error Unknown stable Some payloads cannot require strings.
-      match(StableOption.Some<unknown>("text")).with(P.Some((value: string) => value.length > 0), () => 0)
+      match(await StableOption.Some<unknown>("text").toPromise()).with(P.Some((value: string) => value.length > 0), () => 0)
       // @ts-expect-error Unknown stable Some payloads cannot require numeric handlers.
-      match(StableOption.Some<unknown>("text")).with(P.Some((_: unknown) => true), (value: number) => value.toFixed())
+      match(await StableOption.Some<unknown>("text").toPromise()).with(P.Some((_: unknown) => true), (value: number) => value.toFixed())
       // @ts-expect-error Unknown Ok payloads cannot require strings.
       match(Result.Ok<unknown>("text")).with(P.Ok((value: string) => value.length > 0), () => 0)
       // @ts-expect-error Unknown Ok payloads cannot require numeric handlers.
       match(Result.Ok<unknown>("text")).with(P.Ok((_: unknown) => true), (value: number) => value.toFixed())
       // @ts-expect-error Unknown stable Ok payloads cannot require strings.
-      match(StableResult.Ok<unknown>("text")).with(P.Ok((value: string) => value.length > 0), () => 0)
+      match(await StableResult.Ok<unknown>("text").toPromise()).with(P.Ok((value: string) => value.length > 0), () => 0)
       // @ts-expect-error Unknown stable Ok payloads cannot require numeric handlers.
-      match(StableResult.Ok<unknown>("text")).with(P.Ok((_: unknown) => true), (value: number) => value.toFixed())
+      match(await StableResult.Ok<unknown>("text").toPromise()).with(P.Ok((_: unknown) => true), (value: number) => value.toFixed())
       // @ts-expect-error Unknown Err payloads cannot require strings.
       match(Result.Err<unknown>("text")).with(P.Err((value: string) => value.length > 0), () => 0)
       // @ts-expect-error Unknown Err payloads cannot require numeric handlers.
@@ -464,7 +462,7 @@ describe("match() builder - predicate guards", () => {
     }
   })
 
-  it("should preserve unknown payloads in guarded handler inference", () => {
+  it("should preserve unknown payloads in guarded handler inference", async () => {
     const acceptsUnknown = (value: unknown) => value !== undefined
     const some = match(Option.Some<unknown>("some"))
       .with(P.Some(acceptsUnknown), (value) => {
@@ -472,7 +470,7 @@ describe("match() builder - predicate guards", () => {
         return value
       })
       .otherwise(() => undefined)
-    const stableSome = match(StableOption.Some<unknown>("some"))
+    const stableSome = match(await StableOption.Some<unknown>("some").toPromise())
       .with(P.Some(acceptsUnknown), (value) => {
         expectTypeOf(value).toEqualTypeOf<unknown>()
         return value
@@ -484,7 +482,7 @@ describe("match() builder - predicate guards", () => {
         return value
       })
       .otherwise(() => undefined)
-    const stableOk = match(StableResult.Ok<unknown>("ok"))
+    const stableOk = match(await StableResult.Ok<unknown>("ok").toPromise())
       .with(P.Ok(acceptsUnknown), (value) => {
         expectTypeOf(value).toEqualTypeOf<unknown>()
         return value

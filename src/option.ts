@@ -51,6 +51,11 @@ type CallbackMode<U> = Join<ModeOf<U>, ModeOfContainer<Awaited<U>>>
 type SomeValue<S extends boolean, T> = S extends false ? never : T
 type NoneValue<S extends boolean, T> = S extends true ? never : T
 type AnyOption = Option<unknown, Mode>
+type MappedOption<O extends AnyOption, U> = Option<
+  SomeValue<O[typeof PRESENCE], Awaited<U>>,
+  Join<ModeOfContainer<O>, OnSome<O[typeof PRESENCE], ModeOf<U>>>,
+  O[typeof PRESENCE]
+>
 type Values<T extends readonly AnyOption[]> = {
   [K in keyof T]: UnwrapOption<T[K]>
 }
@@ -232,22 +237,15 @@ export class Option<
       SomeValue<P, Awaited<U>> | NoneValue<P, Awaited<V>>
     >
   }
-  map<U, F = unknown, A = T, N extends Mode = M, P extends boolean = S>(
-    this: Option<A, N, P>,
-    mapper: Mapper<A, U, F>,
-  ): Option<
-    SomeValue<P, Awaited<Mapped<U, F>>>,
-    Join<N, OnSome<P, ModeOf<Mapped<U, F>>>>,
-    P
-  > {
-    return Option[STATE]<
-      SomeValue<P, Awaited<Mapped<U, F>>>,
-      Join<N, OnSome<P, ModeOf<Mapped<U, F>>>>,
-      P
-    >(
+  map<U, F = unknown, O extends AnyOption = this>(
+    this: O,
+    mapper: Mapper<UnwrapOption<O>, U, F>,
+  ): MappedOption<O, Mapped<U, F>>
+  map(mapper: (value: T) => unknown): AnyOption {
+    return Option[STATE](
       chain(this[STATE], (outcome) =>
         outcome.ok ? chain(mapper(outcome.value), success) : outcome,
-      ) as State<SomeValue<P, Awaited<Mapped<U, F>>>, undefined>,
+      ),
     )
   }
   mapOr<U, V, P extends boolean = S>(

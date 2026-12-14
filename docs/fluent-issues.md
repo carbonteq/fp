@@ -1,19 +1,19 @@
-# Fluent API review: open issues
+# Fluent API review
 
-These are static review findings, not four confirmed runtime failures. Keep the existing fluent API and avoid adding special cases for every TypeScript inference limitation.
+The remaining limitation is erased `void` payloads. The other items have regression coverage in `tests/fluent.test.ts`.
 
 ## Generator cleanup after a rejected effect
 
-`src/driver.ts` resumes successful yields from `finally`, but a rejection while inspecting a cleanup yield can leave the iterator suspended. A nested `finally` that releases a resource may never run. Check both direct generators and adapters. A cleanup exception must not disappear, and a successful cleanup must preserve the initial short circuit.
+Fixed. A rejected cleanup effect resumes with `undefined` so enclosing `finally` blocks can run. Cleanup preserves the original short circuit.
 
 ## Mapper signature complexity
 
-`Option.map` has five generic parameters. Three describe the receiver so that `Some | None` and sync/async receiver unions remain callable. Simplify only if ordinary inference, explicit output types, callback unions, and receiver unions still work. Ambiguous overloads can use `.map(value => convert(value))`.
+Simplified. `Option.map` infers one receiver type instead of separate value, mode and presence parameters. Ambiguous overloads can use `.map(value => convert(value))` to select the applicable signature.
 
 ## Open-ended matcher tags
 
-A tag such as `user:${string}` represents many possible values. Registering `user:created` through a variable of that type must not make `.exhaustive()` valid for `user:deleted`. Require a fallback or wildcard, without losing exhaustiveness for finite literal tags.
+Fixed. A tag such as `user:${string}` represents many possible values. Registering one such tag requires a fallback or wildcard. Finite literal tags still support exhaustiveness checking.
 
-## Callbacks annotated as void
+## Open: callbacks annotated as void
 
 TypeScript accepts `const fn: () => void = () => 42`. `map(fn)` retains `42` at runtime even though the annotation hides the payload. Mixed execution mode accounts for possible promises, not the erased value type. Use `tap` for effects and preserve the actual return type for data transformations. Do not silently discard a mapper's result.

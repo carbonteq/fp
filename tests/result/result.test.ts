@@ -17,7 +17,7 @@ describe("Result.toOption", () => {
     const converted = source.toOption()
     const mapper = mock((value: number) => value * 2)
     const mapped = converted.map(mapper)
-    expectTypeOf(converted).toEqualTypeOf<Option<Promise<number>>>()
+    expectTypeOf(converted).toEqualTypeOf<Option<number, "async">>()
     const unwrapRejection = converted.unwrap().catch((reason: unknown) => reason)
 
     resolve(Result.Err(new Error("failed")))
@@ -503,7 +503,7 @@ describe("Result type inference", () => {
 
     it("selects pending successes before later synchronous candidates without waiting for suffixes", async () => {
       const { promise: first, resolve } = Promise.withResolvers<number>()
-      const selected = Result.any<number | Promise<number>, string>(
+      const selected = Result.any(
         Result.Ok(first),
         Result.Ok(2),
         Result.Ok(new Promise<number>(() => {})),
@@ -515,7 +515,7 @@ describe("Result type inference", () => {
     it("selects a later synchronous candidate after pending failure", async () => {
       const { promise, resolve } = Promise.withResolvers<Result<number, string>>()
       const first = Result.fromPromise(promise)
-      const selected = Result.any<number | Promise<number>, string>(first, Result.Ok(2))
+      const selected = Result.any(first, Result.Ok(2))
       resolve(Result.Err("first"))
       expect(await selected.unwrap()).toBe(2)
     })
@@ -547,7 +547,11 @@ describe("Result type inference", () => {
 
     it("keeps the synchronous fast path", () => {
       const first = Result.Ok(1)
-      expect(Result.any(first, Result.Ok(2))).toBe(first)
+      const selected = Result.any(first, Result.Ok(2))
+      expectTypeOf(selected).toEqualTypeOf<Result<number, never[]>>()
+      expect(selected.isPending()).toBeFalse()
+      expect(selected.isOk()).toBeTrue()
+      expect(selected.unwrap()).toBe(1)
     })
 
     it("should correctly type fromPromise", () => {

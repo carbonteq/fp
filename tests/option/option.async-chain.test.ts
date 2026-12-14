@@ -42,7 +42,8 @@ describe("Option async chain short-circuiting", () => {
     resolve(Option.None)
 
     expect((await absent.toPromise()).isNone()).toBeTrue()
-    expect(absent.isNone()).toBeTrue()
+    expect(absent.isNone()).toBeFalse()
+    expect(absent.isPending()).toBeTrue()
     expect(sideEffect).not.toHaveBeenCalled()
     expect((await present.toPromise()).unwrap()).toBe(2)
     expect((await asyncPresent.toPromise()).unwrap()).toBe(3)

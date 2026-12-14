@@ -274,7 +274,11 @@ const label = match(settled)
 
 ## The `ExperimentalResult` type (Experimental)
 
-`ExperimentalResult` provides explicit async methods like `mapAsync` and `flatMapAsync` that return `Promise<ExperimentalResult<T, E>>` directly. Use it with `ExperimentalFlow`.
+`ExperimentalResult` provides explicit async methods like `mapAsync` and `flatMapAsync` that return `Promise<ExperimentalResult<T, unknown>>`. Returned-promise rejections become `Err` with the original rejection value. Narrow it before accessing properties. A mapper that throws synchronously rejects the method's promise. Both methods skip an existing `Err`. Use `ExperimentalResult` with `ExperimentalFlow`.
+
+`ExperimentalResult.validate` accepts synchronous validators only. Use `await result.validateAsync([asyncValidator])` for async validators, even on an existing `Err`. Stable `Result.validate` accepts both.
+
+All six generator APIs run suspended `finally` blocks after a failed effect. Cleanup yields resume with their successful values or `undefined` on failure. Async generators await cleanup, and a cleanup error does not replace the primary failure.
 
 ```typescript
 import { ExperimentalResult } from "@carbonteq/fp";
@@ -757,7 +761,7 @@ console.log(validatedErrs.unwrapErr()); // [Error: New password cannot be the sa
 
 #### `unwrap`, `unwrapOr`, `unwrapOrElse`, `safeUnwrap`, and `unwrapErr`
 
-These functions are used to extract the value from a `Result`. Note that **only `unwrap` and `safeUnwrap` are available for `Option`**.
+`Result` and `Option` support `unwrap`, `unwrapOr`, `unwrapOrElse`, and `safeUnwrap`. For `Option`, `unwrapOrElse` computes the fallback only for absence. Async options settle before selecting a fallback; a rejected payload still rejects.
 
 ```typescript
 import { Result } from "@carbonteq/fp";

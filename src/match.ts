@@ -372,14 +372,16 @@ export const P = {
  */
 type MatchHandler<T, R> = (value: T) => R
 
-// A dynamic tag registers one case, not every possible member of its union.
-type Covered<Tag extends string, Whole = Tag> = string extends Tag
-  ? never
-  : Tag extends unknown
-    ? [Whole] extends [Tag]
-      ? Tag
+// Open key sets (string or a template index signature) require no particular key.
+// One dynamic registration cannot cover such a set or a union of literal tags.
+type Covered<Tag extends string, Whole = Tag> =
+  {} extends Record<Tag, unknown>
+    ? never
+    : Tag extends unknown
+      ? [Whole] extends [Tag]
+        ? Tag
+        : never
       : never
-    : never
 
 const WHEN = Symbol("when")
 const WILDCARD = Symbol("wildcard")
@@ -450,7 +452,7 @@ interface MatchBuilder<T, Matched extends string, Returns> {
   with<Tag extends GetTags<T>, R>(
     pattern: BasePattern<Tag> & {
       readonly _hasPredicate: true
-      readonly predicate: (value: MatchInput<T, Tag>) => boolean
+      readonly predicate: (value: MatchInput<T, NoInfer<Tag>>) => boolean
     },
     handler: MatchHandler<MatchInput<T, Tag>, R>,
   ): MatchBuilder<T, Matched, Returns | R>
