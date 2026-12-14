@@ -14,6 +14,8 @@ import {
 } from "./outcome.js"
 import {
   type Mode,
+  type Mapper,
+  type Mapped,
   type Resolve,
   type ModeOf,
   type Join,
@@ -178,36 +180,21 @@ export class Result<
       normalize(state.ok ? cases.Ok(state.value) : cases.Err(state.error)),
     ) as Resolve<Join<M, Both<T, E, ModeOf<U>, ModeOf<V>>>, Awaited<U | V>>
   }
-  map<U>(
-    fn: (value: T) => U,
+  map<U, F = unknown>(
+    fn: Mapper<T, U, F>,
   ): Result<
-    [T] extends [never] ? never : Awaited<U>,
+    [T] extends [never] ? never : Awaited<Mapped<U, F>>,
     E,
-    OkMode<T, E, M, ModeOf<U>>
-  >
-  // Infer the whole function when a union has no single inferred return signature.
-  map<F extends (value: T) => unknown>(
-    fn: F,
-  ): Result<
-    [T] extends [never] ? never : Awaited<ReturnType<F>>,
-    E,
-    OkMode<T, E, M, ModeOf<ReturnType<F>>>
-  >
-  map<U>(
-    fn: (value: T) => U,
-  ): Result<
-    [T] extends [never] ? never : Awaited<U>,
-    E,
-    OkMode<T, E, M, ModeOf<U>>
+    OkMode<T, E, M, ModeOf<Mapped<U, F>>>
   > {
     return Result[STATE](
       chain(this[STATE], (state) =>
         state.ok ? chain(fn(state.value), success) : state,
       ),
     ) as Result<
-      [T] extends [never] ? never : Awaited<U>,
+      [T] extends [never] ? never : Awaited<Mapped<U, F>>,
       E,
-      OkMode<T, E, M, ModeOf<U>>
+      OkMode<T, E, M, ModeOf<Mapped<U, F>>>
     >
   }
   mapErr<U>(
@@ -359,13 +346,22 @@ export class Result<
     return Result[STATE]<unknown, unknown, Mode>(
       chain(this[STATE], (state) => {
         if (!state.ok) return state
-        return chain(
-          collect(
-            validators.map((fn) =>
-              chain(fn(state.value), (result) => result[STATE]),
-            ),
-          ),
-          (combined) => (combined.ok ? state : combined),
+        const started: State<unknown, unknown>[] = []
+        try {
+          for (const validate of validators) {
+            started.push(
+              chain(validate(state.value), (result) => result[STATE]),
+            )
+          }
+        } catch (error) {
+          // A synchronous throw prevents collect from observing earlier rejections.
+          for (const pending of started) {
+            if (isPromiseLike(pending)) pending.catch(() => undefined)
+          }
+          throw error
+        }
+        return chain(collect(started), (combined) =>
+          combined.ok ? state : combined,
         )
       }),
     ) as Result<

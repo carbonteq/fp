@@ -30,7 +30,8 @@ export type Join<A extends Mode, B extends Mode> = Modes<
 // Match runtime assimilation, including thenables without PromiseLike's generic signature.
 type InputMode<T> = T extends { then: (...args: never[]) => unknown }
   ? "async"
-  : unknown extends T
+  : // A void-returning callback may actually return a promise. Explicit undefined cannot.
+    void extends T
     ? "mixed"
     : T extends object
       ? "then" extends keyof T
@@ -40,6 +41,22 @@ type InputMode<T> = T extends { then: (...args: never[]) => unknown }
           : "sync"
       : "sync"
 export type ModeOf<T> = Modes<InputMode<T>>
+
+// Only distribute across actual unions. ReturnType on an overloaded function
+// would silently pick its last signature, regardless of the supplied argument.
+type IsUnion<F, Whole = F> = F extends unknown
+  ? [Whole] extends [F]
+    ? false
+    : true
+  : never
+type UnionOutput<F> =
+  true extends IsUnion<F>
+    ? F extends (...args: never[]) => infer R
+      ? R
+      : never
+    : never
+export type Mapper<T, U, F> = F & ((value: T) => U | UnionOutput<F>)
+export type Mapped<U, F> = [UnionOutput<F>] extends [never] ? U : UnionOutput<F>
 
 /** Type-only witness: a mixed container must not be assignable to a synchronous one. */
 export declare const MODE: unique symbol

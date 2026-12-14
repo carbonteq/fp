@@ -372,11 +372,23 @@ export const P = {
  */
 type MatchHandler<T, R> = (value: T) => R
 
+// A dynamic tag registers one case, not every possible member of its union.
+type Covered<Tag extends string, Whole = Tag> = string extends Tag
+  ? never
+  : Tag extends unknown
+    ? [Whole] extends [Tag]
+      ? Tag
+      : never
+    : never
+
+const WHEN = Symbol("when")
+const WILDCARD = Symbol("wildcard")
+
 /**
  * Internal case representation stored by the builder.
  */
 interface MatchCase<T, R> {
-  readonly tag: string
+  readonly tag: string | typeof WHEN | typeof WILDCARD
   readonly predicate?: (val: unknown) => boolean
   readonly handler: MatchHandler<T, R>
 }
@@ -403,7 +415,7 @@ interface MatchBuilder<T, Matched extends string, Returns> {
   with<Tag extends Exclude<GetTags<T>, Matched>, R>(
     tag: Tag,
     handler: MatchHandler<MatchInput<T, Tag>, R>,
-  ): MatchBuilder<T, Matched | Tag, Returns | R>
+  ): MatchBuilder<T, Matched | Covered<Tag>, Returns | R>
 
   /**
    * Add a pattern match case using a Pattern object without predicate.
@@ -420,7 +432,7 @@ interface MatchBuilder<T, Matched extends string, Returns> {
   with<Tag extends Exclude<GetTags<T>, Matched>, R>(
     pattern: BasePattern<Tag> & { readonly _hasPredicate: false },
     handler: MatchHandler<MatchInput<T, Tag>, R>,
-  ): MatchBuilder<T, Matched | Tag, Returns | R>
+  ): MatchBuilder<T, Matched | Covered<Tag>, Returns | R>
 
   /**
    * Add a pattern match case using a Pattern object with predicate guard.
@@ -532,7 +544,11 @@ class MatchBuilderImpl<
   // biome-ignore lint/suspicious/noExplicitAny: internal implementation flexibility
   with(tagOrPattern: any, handler: any): any {
     const tag =
-      typeof tagOrPattern === "string" ? tagOrPattern : tagOrPattern._patternTag
+      typeof tagOrPattern === "string"
+        ? tagOrPattern
+        : tagOrPattern._patternTag === "_"
+          ? WILDCARD
+          : tagOrPattern._patternTag
     const predicate =
       typeof tagOrPattern === "object" && "predicate" in tagOrPattern
         ? (tagOrPattern.predicate as ((val: unknown) => boolean) | undefined)
@@ -550,7 +566,7 @@ class MatchBuilderImpl<
   // biome-ignore lint/suspicious/noExplicitAny: internal implementation flexibility
   when(predicate: any, handler: any): any {
     const newCase: MatchCase<unknown, unknown> = {
-      tag: "_when",
+      tag: WHEN,
       predicate: predicate as (val: unknown) => boolean,
       handler: handler as MatchHandler<unknown, unknown>,
     }
@@ -573,7 +589,7 @@ class MatchBuilderImpl<
 
     // First, try predicate-based cases (when)
     for (const c of this.#cases) {
-      if (c.tag === "_when" && c.predicate?.(value)) {
+      if (c.tag === WHEN && c.predicate?.(value)) {
         return c.handler(value)
       }
     }
@@ -598,7 +614,7 @@ class MatchBuilderImpl<
 
     // Check for wildcard pattern
     for (const c of this.#cases) {
-      if (c.tag === "_") {
+      if (c.tag === WILDCARD) {
         return c.handler(value)
       }
     }

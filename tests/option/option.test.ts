@@ -1121,11 +1121,11 @@ describe("Option type inference", () => {
       >()
     })
 
-    it("should correctly type tap (returns same type)", () => {
+    it("accounts for erased returns in void effects", () => {
       const opt = Option.Some(42)
       const sideEffect = mock((_n: number) => {})
 
-      expectTypeOf(opt.tap(sideEffect)).toEqualTypeOf<Option<number, "sync", true>>()
+      expectTypeOf(opt.tap(sideEffect)).toEqualTypeOf<Option<number, "mixed", true>>()
       expect(sideEffect).toHaveBeenCalledWith(42)
     })
   })

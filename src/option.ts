@@ -14,6 +14,8 @@ import {
 import { isPromiseLike } from "./utils.js"
 import type {
   Mode,
+  Mapper,
+  Mapped,
   Resolve,
   ModeOf,
   Join,
@@ -230,31 +232,22 @@ export class Option<
       SomeValue<P, Awaited<U>> | NoneValue<P, Awaited<V>>
     >
   }
-  map<U, P extends boolean = S>(
-    this: Option<T, M, P>,
-    mapper: (value: T) => U,
-  ): Option<SomeValue<P, Awaited<U>>, Join<M, OnSome<P, ModeOf<U>>>, P>
-  // Infer the whole function when a union has no single inferred return signature.
-  map<F extends (value: T) => unknown, P extends boolean = S>(
-    this: Option<T, M, P>,
-    mapper: F,
+  map<U, F = unknown, A = T, N extends Mode = M, P extends boolean = S>(
+    this: Option<A, N, P>,
+    mapper: Mapper<A, U, F>,
   ): Option<
-    SomeValue<P, Awaited<ReturnType<F>>>,
-    Join<M, OnSome<P, ModeOf<ReturnType<F>>>>,
+    SomeValue<P, Awaited<Mapped<U, F>>>,
+    Join<N, OnSome<P, ModeOf<Mapped<U, F>>>>,
     P
-  >
-  map<U, P extends boolean = S>(
-    this: Option<T, M, P>,
-    mapper: (value: T) => U,
-  ): Option<SomeValue<P, Awaited<U>>, Join<M, OnSome<P, ModeOf<U>>>, P> {
+  > {
     return Option[STATE]<
-      SomeValue<P, Awaited<U>>,
-      Join<M, OnSome<P, ModeOf<U>>>,
+      SomeValue<P, Awaited<Mapped<U, F>>>,
+      Join<N, OnSome<P, ModeOf<Mapped<U, F>>>>,
       P
     >(
       chain(this[STATE], (outcome) =>
         outcome.ok ? chain(mapper(outcome.value), success) : outcome,
-      ) as State<SomeValue<P, Awaited<U>>, undefined>,
+      ) as State<SomeValue<P, Awaited<Mapped<U, F>>>, undefined>,
     )
   }
   mapOr<U, V, P extends boolean = S>(
@@ -383,7 +376,7 @@ export class Option<
     this: Option<T, M, P>,
     mapper: [T] extends [never]
       ? (value: never) => Out
-      : T extends unknown[]
+      : [T] extends [unknown[]]
         ? (value: T[number]) => Out
         : never,
   ): Option<Out[], M, P> {

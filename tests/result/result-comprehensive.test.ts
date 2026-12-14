@@ -532,7 +532,7 @@ describe("Aggregation", () => {
 describe("Utility Methods", () => {
   describe("tap()", () => {
     it("should execute side effect for Ok and return self", () => {
-      const sideEffect = mock((_x: number) => {})
+      const sideEffect = mock((_x: number) => undefined)
       const result = Result.Ok(42)
       const tapped = result.tap(sideEffect)
       expect(sideEffect).toHaveBeenCalledWith(42)
@@ -549,7 +549,7 @@ describe("Utility Methods", () => {
 
   describe("tapErr()", () => {
     it("should execute side effect for Err and return self", () => {
-      const sideEffect = mock((_e: string) => {})
+      const sideEffect = mock((_e: string) => undefined)
       const result: Result<number, string> = Result.Err("error")
       const tapped = result.tapErr(sideEffect)
       expect(sideEffect).toHaveBeenCalledWith("error")

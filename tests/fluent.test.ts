@@ -1,5 +1,6 @@
+import { setImmediate } from "node:timers/promises"
 import { expect, expectTypeOf, test } from "bun:test"
-import { Flow, Option, plainData, Result } from "@/index.js"
+import { Flow, Option, plainData, Result, match, P } from "@/index.js"
 import type {
   AsyncOption,
   AsyncResult,
@@ -209,4 +210,188 @@ test("plainData rejects hidden thenables before constructors or callbacks assimi
     .unwrap()
   expectTypeOf(output).toEqualTypeOf<string>()
   expect(output).toBe("ready")
+})
+
+test("a throwing validator does not leak earlier rejected work", async () => {
+  const first = new Error("async")
+  const second = new Error("sync")
+  const validators = [
+    async () => {
+      throw first
+    },
+    () => {
+      throw second
+    },
+  ]
+  expect(() => Result.Ok(1).validate(validators)).toThrow(second)
+  await expect(
+    Result.Ok(Promise.resolve(1)).validate(validators).toPromise(),
+  ).rejects.toBe(second)
+  // Give unhandled rejections a turn to surface in the test runner.
+  await setImmediate()
+})
+
+test("short circuits drive yielded cleanup to completion and retain the original failure", async () => {
+  const events: number[] = []
+  const sync = Flow.gen(function* () {
+    try {
+      yield* Result.Err("stop")
+    } finally {
+      events.push(yield* Result.Ok(1))
+      events.push(yield* Option.Some(2))
+    }
+  })
+  expect(sync.unwrapErr()).toBe("stop")
+  const asyncResult = await Flow.asyncGenAdapter(async function* ($) {
+    try {
+      yield* $(Result.Err("stop"))
+    } finally {
+      events.push(yield* $(Result.Ok(Promise.resolve(3))))
+      events.push(yield* $(Promise.resolve(Option.Some(4))))
+    }
+  })
+  expect(asyncResult.unwrapErr()).toBe("stop")
+  const option = Option.gen(function* () {
+    try {
+      yield* Option.None
+    } finally {
+      events.push(yield* Option.Some(5))
+    }
+  })
+  expect(option.isNone()).toBe(true)
+  const result = await Result.asyncGen(async function* () {
+    try {
+      yield* Result.Err("original")
+    } finally {
+      events.push(yield* Result.Ok(Promise.resolve(6)))
+    }
+  })
+  expect(result.unwrapErr()).toBe("original")
+  expect(events).toEqual([1, 2, 3, 4, 5, 6])
+})
+
+test("void callback annotations cannot guarantee synchronous effects", async () => {
+  const seen: number[] = []
+  const effect: (n: number) => void = async (n) => {
+    seen.push(await Promise.resolve(n))
+  }
+  const left = Result.Ok(1).tap(effect).unwrap()
+  const right = Option.Some(2).tap(effect).unwrap()
+  const error = Result.Err(3).tapErr(effect).unwrapErr()
+  expectTypeOf(left).toEqualTypeOf<number | Promise<number>>()
+  expectTypeOf(right).toEqualTypeOf<number | Promise<number>>()
+  expectTypeOf(error).toEqualTypeOf<number | Promise<number>>()
+  expect(left).toBeInstanceOf(Promise)
+  expect(right).toBeInstanceOf(Promise)
+  expect(error).toBeInstanceOf(Promise)
+  expect(await Promise.all([left, right, error])).toEqual([1, 2, 3])
+  expect(seen).toEqual([1, 2, 3])
+  expectTypeOf(
+    Result.Ok(4)
+      .tap(() => undefined)
+      .unwrap(),
+  ).toEqualTypeOf<number>()
+})
+
+test("dynamic patterns require a fallback even if their type includes all tags", () => {
+  function run(tag: "Ok" | "Err") {
+    const input = Result.Ok<number, string>(1)
+    const byName = match(input).with(tag, () => "matched")
+    const byPattern = match(input).with(
+      tag === "Ok" ? P.Ok() : P.Err(),
+      () => "matched",
+    )
+    if (false) {
+      // @ts-expect-error Only one of the two cases was registered.
+      byName.exhaustive()
+      // @ts-expect-error Pattern objects have the same coverage rule.
+      byPattern.exhaustive()
+    }
+    return [
+      byName.otherwise(() => "fallback"),
+      byPattern.otherwise(() => "fallback"),
+    ]
+  }
+  expect(run("Err")).toEqual(["fallback", "fallback"])
+  expect(run("Ok")).toEqual(["matched", "matched"])
+})
+
+test("literal underscore tags do not act as wildcard patterns", () => {
+  type Event = { _tag: "_"; special: string } | { _tag: "other"; other: number }
+  const run = (event: Event) =>
+    match(event)
+      .with("_", (item) => item.special.toUpperCase())
+      .with(P._, (item) => item._tag)
+      .exhaustive()
+  expect(run({ _tag: "other", other: 1 })).toBe("other")
+  expect(run({ _tag: "_", special: "ok" })).toBe("OK")
+})
+
+test("innerMap requires a mapper for all possible array elements", () => {
+  function format(items: number[] | string[]) {
+    const source = Option.Some(items)
+    if (false) {
+      // @ts-expect-error The input might contain strings.
+      source.innerMap((n: number) => n.toFixed())
+      const scalarOrArray = (value: number[] | string) =>
+        // @ts-expect-error The input might not be an array.
+        Option.Some(value).innerMap((n: number) => n.toFixed())
+    }
+    return source.innerMap((item) => item.toString()).unwrap()
+  }
+  expect(format(["x"])).toEqual(["x"])
+  expect(format([1])).toEqual(["1"])
+})
+
+test("map remains callable on inferred unions of container branches and modes", async () => {
+  function run(flag: boolean) {
+    const result = flag ? Result.Ok(1) : Result.Err("missing")
+    const option = flag ? Option.Some(1) : Option.None
+    const mixedResult = flag ? Result.Ok(2) : Result.Ok(Promise.resolve(3))
+    const mixedOption = flag ? Option.Some(2) : Option.Some(Promise.resolve(3))
+    const add = (n: number) => n + 1
+    return [
+      result.map(add).unwrapOr(0),
+      option.map(add).unwrapOr(0),
+      mixedResult.map(add).unwrap(),
+      mixedOption.map(add).unwrap(),
+    ]
+  }
+  expect(run(true)).toEqual([2, 2, 3, 3])
+  expect(await Promise.all(run(false))).toEqual([0, 0, 4, 4])
+})
+
+test("an unrelated final overload cannot dictate a mapper's result", async () => {
+  function identity(n: number): number
+  function identity(n: string): string
+  function identity(n: number | string) {
+    return n
+  }
+  function convert(n: number): Promise<number>
+  function convert(s: string): string
+  function convert(value: number | string) {
+    return typeof value === "number" ? Promise.resolve(value + 1) : value
+  }
+  if (false) {
+    // @ts-expect-error The numeric overload cannot produce a string.
+    const result: string = Result.Ok(1).map(identity).unwrap()
+    // @ts-expect-error The numeric overload cannot produce a string.
+    const option: string = Option.Some(1).map(identity).unwrap()
+    // @ts-expect-error The numeric overload is asynchronous, not a string.
+    Result.Ok(1).map(convert).unwrap().toUpperCase()
+    // @ts-expect-error The numeric overload is asynchronous, not a string.
+    Option.Some(1).map(convert).unwrap().toUpperCase()
+  }
+  expect(Result.Ok(1).map<number>(identity).unwrap()).toBe(1)
+  expect(
+    Option.Some(1)
+      .map((n) => identity(n))
+      .unwrap(),
+  ).toBe(1)
+  const pending = Result.Ok(1)
+    .map((n) => convert(n))
+    .unwrap()
+  expectTypeOf(pending).toEqualTypeOf<Promise<number>>()
+  expect(await pending).toBe(2)
+  expect(await Option.Some(1).map<Promise<number>>(convert).unwrap()).toBe(2)
 })

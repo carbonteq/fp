@@ -397,7 +397,7 @@ describe("Result type inference", () => {
 
       // zipErr: Result<T, E | E2> (retains original value type)
       expectTypeOf(
-        r.zipErr((_n) => Result.Ok<void, TypeError>(undefined)),
+        r.zipErr((_n) => Result.Ok<undefined, TypeError>(undefined)),
       ).toEqualTypeOf<Result<number, Error | TypeError>>()
     })
 
@@ -660,19 +660,19 @@ describe("Result type inference", () => {
       ).toEqualTypeOf<Result<number | string, TypeError>>()
     })
 
-    it("should correctly type tap (returns same type)", () => {
+    it("accounts for erased returns in void success effects", () => {
       const r = Result.Ok<number, Error>(42)
       const sideEffect = mock((_n: number) => {})
 
-      expectTypeOf(r.tap(sideEffect)).toEqualTypeOf<Result<number, Error>>()
+      expectTypeOf(r.tap(sideEffect)).toEqualTypeOf<Result<number, Error, "mixed">>()
       expect(sideEffect).toHaveBeenCalledWith(42)
     })
 
-    it("should correctly type tapErr (returns same type)", () => {
+    it("accounts for erased returns in void error effects", () => {
       const r = Result.Ok<number, Error>(42)
       const sideEffect = mock((_e: Error) => {})
 
-      expectTypeOf(r.tapErr(sideEffect)).toEqualTypeOf<Result<number, Error>>()
+      expectTypeOf(r.tapErr(sideEffect)).toEqualTypeOf<Result<number, Error, "mixed">>()
       expect(sideEffect).not.toHaveBeenCalled()
     })
 
