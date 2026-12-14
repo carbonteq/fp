@@ -1,6 +1,7 @@
 export * from "./flow.js"
 export * from "./flow-experimental.js"
 export * from "./match.js"
+export type { Mode, Resolve } from "./mode.js"
 export * from "./option.js"
 export { ExperimentalOption } from "./option-experimental.js"
 export * from "./result.js"

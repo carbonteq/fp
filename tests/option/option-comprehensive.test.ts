@@ -32,10 +32,6 @@ describe("Constructors", () => {
   })
 
   describe("Option.None", () => {
-    it("should be a singleton", () => {
-      expect(Option.None).toBe(Option.None)
-    })
-
     it("should be None state", () => {
       expect(Option.None.isNone()).toBe(true)
       expect(Option.None.isSome()).toBe(false)
@@ -92,7 +88,7 @@ describe("Constructors", () => {
   describe("Option.fromPromise()", () => {
     it("should wrap Promise<Option<T>> as Option<Promise<T>>", async () => {
       const asyncOpt = Option.fromPromise(Promise.resolve(Option.Some(42)))
-      expect(asyncOpt.isSome()).toBe(true)
+      expect(asyncOpt.isPending()).toBe(true)
 
       const resolved = await asyncOpt.toPromise()
       expect(resolved.unwrap()).toBe(42)
@@ -639,10 +635,6 @@ describe("Edge Cases & Invariants", () => {
   })
 
   describe("Edge Cases from Spec Table", () => {
-    it("None is singleton", () => {
-      expect(Option.None).toBe(Option.None)
-    })
-
     it("null in Some is valid", () => {
       const opt = Option.Some(null)
       expect(opt.isSome()).toBe(true)

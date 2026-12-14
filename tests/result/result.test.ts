@@ -213,15 +213,15 @@ describe("Result type inference", () => {
       // unwrap() on Promise value returns Promise<T>
       expectTypeOf(asyncResult.unwrap()).toEqualTypeOf<Promise<number>>()
 
-      // safeUnwrap() on Promise returns Promise<T | null> | null
-      expectTypeOf(asyncResult.safeUnwrap()).toEqualTypeOf<Promise<
-        number | null
-      > | null>()
+      // Pending and synchronous failure branches have different terminal modes.
+      expectTypeOf(asyncResult.safeUnwrap()).toEqualTypeOf<
+        Promise<number | null>
+      >()
 
-      // unwrapOr on async returns Promise
-      expectTypeOf(asyncResult.unwrapOr(0)).toEqualTypeOf<Promise<number>>()
+      expectTypeOf(asyncResult.unwrapOr(0)).toEqualTypeOf<
+        Promise<number>
+      >()
 
-      // unwrapOrElse on async returns Promise
       expectTypeOf(asyncResult.unwrapOrElse(() => 0)).toEqualTypeOf<
         Promise<number>
       >()
@@ -243,7 +243,7 @@ describe("Result type inference", () => {
 
       // Async mapper: Result<Promise<U>, E>
       expectTypeOf(r.map(async (n) => n.toString())).toEqualTypeOf<
-        Result<Promise<string>, Error>
+        Result<string, Error, "mixed">
       >()
     })
 
@@ -252,7 +252,7 @@ describe("Result type inference", () => {
 
       // Sync mapper on Promise<T>: Result<Promise<U>, E>
       expectTypeOf(r.map((n) => n.toString())).toEqualTypeOf<
-        Result<Promise<string>, Error>
+        Result<string, Error, "async">
       >()
     })
 
@@ -261,7 +261,7 @@ describe("Result type inference", () => {
 
       // Async mapper on Promise<T>: Result<Promise<U>, E>
       expectTypeOf(r.map(async (n) => n.toString())).toEqualTypeOf<
-        Result<Promise<string>, Error>
+        Result<string, Error, "async">
       >()
     })
 
@@ -289,7 +289,7 @@ describe("Result type inference", () => {
       // Async flatMap: Result<Promise<U>, E | E2>
       expectTypeOf(
         r.flatMap(async (n) => Result.Ok<string, TypeError>(n.toString())),
-      ).toEqualTypeOf<Result<Promise<string>, Error | TypeError>>()
+      ).toEqualTypeOf<Result<string, Error | TypeError, "mixed">>()
     })
 
     it("should correctly type flatMap on async Result", () => {
@@ -298,7 +298,7 @@ describe("Result type inference", () => {
       // flatMap on Promise<T>: Result<Promise<U>, E | E2>
       expectTypeOf(
         r.flatMap((n) => Result.Ok<string, TypeError>(n.toString())),
-      ).toEqualTypeOf<Result<Promise<string>, Error | TypeError>>()
+      ).toEqualTypeOf<Result<string, Error | TypeError, "async">>()
     })
 
     it("should correctly type mapBoth", () => {
@@ -315,34 +315,34 @@ describe("Result type inference", () => {
     it("should correctly type mapBoth with async mapper on sync Result", () => {
       const r = Result.Ok<number, Error>(42)
 
-      const mapped: Result<Promise<string>, string> = r.mapBoth(
+      const mapped: Result<string, string, "mixed"> = r.mapBoth(
         async (n) => n.toString(),
         (e) => e.message,
       )
 
-      expectTypeOf(mapped).toEqualTypeOf<Result<Promise<string>, string>>()
+      expectTypeOf(mapped).toEqualTypeOf<Result<string, string, "mixed">>()
     })
 
     it("should correctly type mapBoth on async Result", () => {
       const r = Result.Ok<Promise<number>, Error>(Promise.resolve(42))
 
-      const mapped: Result<Promise<string>, string> = r.mapBoth(
+      const mapped: Result<string, string, "async"> = r.mapBoth(
         (n) => n.toString(),
         (e) => e.message,
       )
 
-      expectTypeOf(mapped).toEqualTypeOf<Result<Promise<string>, string>>()
+      expectTypeOf(mapped).toEqualTypeOf<Result<string, string, "async">>()
     })
 
     it("should correctly type mapBoth with async mapper on async Result", () => {
       const r = Result.Ok<Promise<number>, Error>(Promise.resolve(42))
 
-      const mapped: Result<Promise<string>, string> = r.mapBoth(
+      const mapped: Result<string, string, "async"> = r.mapBoth(
         async (n) => n.toString(),
         (e) => e.message,
       )
 
-      expectTypeOf(mapped).toEqualTypeOf<Result<Promise<string>, string>>()
+      expectTypeOf(mapped).toEqualTypeOf<Result<string, string, "async">>()
     })
   })
 
@@ -361,7 +361,7 @@ describe("Result type inference", () => {
 
       // Async zip: Result<Promise<[T, U]>, E>
       expectTypeOf(r.zip(async (n) => n.toString())).toEqualTypeOf<
-        Result<Promise<[number, string]>, Error>
+        Result<[number, string], Error, "mixed">
       >()
     })
 
@@ -370,7 +370,7 @@ describe("Result type inference", () => {
 
       // Sync zip on Promise<T>: Result<Promise<[T, U]>, E>
       expectTypeOf(r.zip((n) => n.toString())).toEqualTypeOf<
-        Result<Promise<[number, string]>, Error>
+        Result<[number, string], Error, "async">
       >()
     })
 
@@ -389,7 +389,7 @@ describe("Result type inference", () => {
       // Async flatZip: Result<Promise<[T, U]>, E | E2>
       expectTypeOf(
         r.flatZip(async (n) => Result.Ok<string, TypeError>(n.toString())),
-      ).toEqualTypeOf<Result<Promise<[number, string]>, Error | TypeError>>()
+      ).toEqualTypeOf<Result<[number, string], Error | TypeError, "mixed">>()
     })
 
     it("should correctly type zipErr with sync mapper", () => {
@@ -407,7 +407,7 @@ describe("Result type inference", () => {
       // Async zipErr: Result<Promise<T>, E | E2>
       expectTypeOf(
         r.zipErr(async (_n) => Result.Ok<void, TypeError>(undefined)),
-      ).toEqualTypeOf<Result<Promise<number>, Error | TypeError>>()
+      ).toEqualTypeOf<Result<number, Error | TypeError, "mixed">>()
     })
   })
 
@@ -479,7 +479,7 @@ describe("Result type inference", () => {
 
     it("should correctly type tryAsyncCatch", () => {
       expectTypeOf(Result.tryAsyncCatch(async () => 42)).toEqualTypeOf<
-        Result<Promise<number>, unknown>
+        Result<number, unknown, "async">
       >()
     })
 
@@ -553,7 +553,7 @@ describe("Result type inference", () => {
     it("should correctly type fromPromise", () => {
       const promiseResult = Promise.resolve(Result.Ok<number, Error>(42))
       expectTypeOf(Result.fromPromise(promiseResult)).toEqualTypeOf<
-        Result<Promise<number>, Error>
+        Result<number, Error, "async">
       >()
     })
   })
@@ -590,7 +590,7 @@ describe("Result type inference", () => {
       // Chain with async in the middle
       const chained = r.map(async (n) => n * 2).map((n) => n.toString())
 
-      expectTypeOf(chained).toEqualTypeOf<Result<Promise<string>, Error>>()
+      expectTypeOf(chained).toEqualTypeOf<Result<string, Error, "mixed">>()
 
       // After toPromise
       const resolved = await chained.toPromise()
@@ -630,7 +630,7 @@ describe("Result type inference", () => {
         .map(([num, str]) => `${num}: ${str}`)
 
       expectTypeOf(chained).toEqualTypeOf<
-        Result<Promise<string>, Error | TypeError>
+        Result<string, Error | TypeError, "mixed">
       >()
     })
   })
@@ -707,7 +707,7 @@ describe("Result type inference", () => {
       ])
 
       expectTypeOf(validated).toEqualTypeOf<
-        Result<Promise<number>, Error | (ErrorA | ErrorB)[]>
+        Result<number, Error | (ErrorA | ErrorB)[], "mixed">
       >()
     })
   })

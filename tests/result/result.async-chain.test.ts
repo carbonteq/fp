@@ -16,7 +16,7 @@ describe("Result async chain short-circuiting", () => {
     const resolved = await result.toPromise()
 
     expect(sideEffect).not.toHaveBeenCalled()
-    expect(result.isErr()).toBeTrue()
+    expect(result.isPending()).toBeTrue()
     expect(resolved.isErr()).toBeTrue()
   })
 
@@ -32,7 +32,7 @@ describe("Result async chain short-circuiting", () => {
     const resolved = await result.toPromise()
 
     expect(sideEffect).not.toHaveBeenCalled()
-    expect(result.isErr()).toBeTrue()
+    expect(result.isPending()).toBeTrue()
     expect(resolved.isErr()).toBeTrue()
   })
 
@@ -48,7 +48,7 @@ describe("Result async chain short-circuiting", () => {
     const resolved = await result.toPromise()
 
     expect(sideEffect).not.toHaveBeenCalled()
-    expect(result.isErr()).toBeTrue()
+    expect(result.isPending()).toBeTrue()
     expect(resolved.isErr()).toBeTrue()
   })
 })

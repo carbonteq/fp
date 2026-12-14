@@ -6,7 +6,7 @@
  * - Pattern helpers (P.Some/P.Ok/etc)
  * - Guards and fallthrough
  * - Generic discriminated unions
- * - How to handle Option<Promise<T>> / Result<Promise<T>, E>
+ * - How to settle asynchronous Options and Results
  */
 
 import { match, P } from "../../dist/match.mjs"
@@ -58,7 +58,7 @@ console.log("guarded grade:", guarded)
 const retryPolicy = match(Result.Err("fatal") as Result<number, string>)
   .with(P.Ok(), () => "none")
   .with(P.Err(P.oneOf("timeout", "offline")), () => "retry")
-  .with(P.Err(P.not(P.oneOf("timeout", "offline"))), () => "do-not-retry")
+  .with(P.Err(), () => "do-not-retry")
   .exhaustive()
 console.log("retry policy:", retryPolicy)
 
@@ -120,15 +120,11 @@ const eventText = match(event)
 console.log("event:", eventText)
 
 // -----------------------------------------------------------------------------
-// 5) Async-inner stable values: settle first, then match
+// 5) Asynchronous values: settle first, then match
 // -----------------------------------------------------------------------------
 
 async function runAsyncInnerExamples(): Promise<void> {
-  // IMPORTANT:
-  // match() intentionally rejects Result<Promise<T>, E> and Option<Promise<T>>.
-  // For stable variants, convert them first with toPromise():
-  //   Result<Promise<T>, E>  -> Promise<Result<T, E>>
-  //   Option<Promise<T>>     -> Promise<Option<T>>
+  // match() is synchronous. Settle async or mixed containers with toPromise().
 
   const asyncStableResult = Result.Ok(Promise.resolve(21))
   const settledResult = await asyncStableResult.toPromise()

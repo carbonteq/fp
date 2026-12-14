@@ -332,7 +332,7 @@ describe("filter behavior", () => {
     const filtered = opt.filter(async (n) => n > 10)
     const resolved = await filtered.toPromise()
 
-    expect(filtered.isNone()).toBeTrue()
+    expect(filtered.isPending()).toBeTrue()
     expect(filtered.isSome()).toBeFalse()
     expect(resolved.isNone()).toBeTrue()
   })
@@ -390,7 +390,7 @@ describe("branching map", () => {
     const o2 = await o.map(mockerB).toPromise()
     const o3 = await o.flatMap(mockerC).toPromise()
 
-    expect(o.isSome()).toBeTrue()
+    expect(o.isPending()).toBeTrue()
     expect(o1.isSome()).toBeTrue()
     expect(o2.isSome()).toBeTrue()
     expect(o3.isNone()).toBeTrue()
@@ -411,7 +411,7 @@ describe("branching map", () => {
     const o2 = await o.map(mockerB).toPromise()
     const o3 = await o.flatMap(mockerC).toPromise()
 
-    expect(o.isSome()).toBeTrue()
+    expect(o.isPending()).toBeTrue()
     expect(o1.isSome()).toBeTrue()
     expect(o2.isSome()).toBeTrue()
     expect(o3.isNone()).toBeTrue()
@@ -464,7 +464,7 @@ describe("branching flatMap", () => {
     const o1 = await o.flatMap(mockerA).toPromise()
     const o2 = await o.flatMap(mockerB).toPromise()
 
-    expect(o.isSome()).toBeTrue()
+    expect(o.isPending()).toBeTrue()
     expect(o1.isSome()).toBeTrue()
     expect(o2.isNone()).toBeTrue()
     expect(await o.unwrap()).toBe(2)
@@ -480,7 +480,7 @@ describe("branching flatMap", () => {
     const o1 = await o.flatMap(mockerA).toPromise()
     const o2 = await o.flatMap(mockerB).toPromise()
 
-    expect(o.isSome()).toBeTrue()
+    expect(o.isPending()).toBeTrue()
     expect(o1.isSome()).toBeTrue()
     expect(o2.isNone()).toBeTrue()
     expect(await o.unwrap()).toBe(2)
@@ -542,7 +542,7 @@ describe("branching zip", () => {
     const o2 = await o.zip(mockerB).toPromise()
     const o3 = await o.flatMap(mockerC).toPromise()
 
-    expect(o.isSome()).toBeTrue()
+    expect(o.isPending()).toBeTrue()
     expect(o1.isSome()).toBeTrue()
     expect(o2.isSome()).toBeTrue()
     expect(o3.isNone()).toBeTrue()
@@ -563,7 +563,7 @@ describe("branching zip", () => {
     const o2 = await o.zip(mockerB).toPromise()
     const o3 = await o.flatMap(mockerC).toPromise()
 
-    expect(o.isSome()).toBeTrue()
+    expect(o.isPending()).toBeTrue()
     expect(o1.isSome()).toBeTrue()
     expect(o2.isSome()).toBeTrue()
     expect(o3.isNone()).toBeTrue()
@@ -616,7 +616,7 @@ describe("branching flatZip", () => {
     const o1 = await o.flatZip(mockerA).toPromise()
     const o2 = await o.flatZip(mockerB).toPromise()
 
-    expect(o.isSome()).toBeTrue()
+    expect(o.isPending()).toBeTrue()
     expect(o1.isSome()).toBeTrue()
     expect(o2.isNone()).toBeTrue()
     expect(await o.unwrap()).toBe(2)
@@ -632,7 +632,7 @@ describe("branching flatZip", () => {
     const o1 = await o.flatZip(mockerA).toPromise()
     const o2 = await o.flatZip(mockerB).toPromise()
 
-    expect(o.isSome()).toBeTrue()
+    expect(o.isPending()).toBeTrue()
     expect(o1.isSome()).toBeTrue()
     expect(o2.isNone()).toBeTrue()
     expect(await o.unwrap()).toBe(2)
@@ -645,9 +645,9 @@ describe("branching flatZip", () => {
 describe("Option type inference", () => {
   describe("construction", () => {
     it("should correctly type Some and None constructors", () => {
-      expectTypeOf(Option.Some(42)).toEqualTypeOf<Option<number>>()
-      expectTypeOf(Option.Some("hello")).toEqualTypeOf<Option<string>>()
-      expectTypeOf(Option.None).toEqualTypeOf<Option<never>>()
+      expectTypeOf(Option.Some(42)).toEqualTypeOf<Option<number, "sync", true>>()
+      expectTypeOf(Option.Some("hello")).toEqualTypeOf<Option<string, "sync", true>>()
+      expectTypeOf(Option.None).toEqualTypeOf<Option<never, "sync", false>>()
     })
 
     it("should correctly type fromNullable", () => {
@@ -675,7 +675,7 @@ describe("Option type inference", () => {
     it("should correctly type fromPromise", () => {
       const promiseOpt = Promise.resolve(Option.Some(42))
       expectTypeOf(Option.fromPromise(promiseOpt)).toEqualTypeOf<
-        Option<Promise<number>>
+        Option<number, "async", true>
       >()
     })
   })
@@ -705,7 +705,7 @@ describe("Option type inference", () => {
       const opt = Option.Some(42)
 
       expectTypeOf(opt.unwrap()).toEqualTypeOf<number>()
-      expectTypeOf(opt.safeUnwrap()).toEqualTypeOf<number | null>()
+      expectTypeOf(opt.safeUnwrap()).toEqualTypeOf<number>()
       expectTypeOf(opt.unwrapOr(0)).toEqualTypeOf<number>()
       expectTypeOf(opt.unwrapOrElse(() => 0)).toEqualTypeOf<number>()
     })
@@ -716,33 +716,33 @@ describe("Option type inference", () => {
       const opt = Option.Some(42)
 
       // Sync mapper: Option<U>
-      expectTypeOf(opt.map((n) => n.toString())).toEqualTypeOf<Option<string>>()
+      expectTypeOf(opt.map((n) => n.toString())).toEqualTypeOf<Option<string, "sync", true>>()
     })
 
     it("should correctly type map with async mapper", () => {
       const opt = Option.Some(42)
 
-      // Async mapper: Option<Promise<U>>
+      // Async mapper: Option<U, "async">
       expectTypeOf(opt.map(async (n) => n.toString())).toEqualTypeOf<
-        Option<Promise<string>>
+        Option<string, "async", true>
       >()
     })
 
     it("should correctly type map on async Option with sync mapper", () => {
       const opt = Option.Some(Promise.resolve(42))
 
-      // Sync mapper on Promise<T>: Option<Promise<U>>
+      // Sync mapper on Promise<T>: Option<U, "async">
       expectTypeOf(opt.map((n) => n.toString())).toEqualTypeOf<
-        Option<Promise<string>>
+        Option<string, "async", true>
       >()
     })
 
     it("should correctly type map on async Option with async mapper", () => {
       const opt = Option.Some(Promise.resolve(42))
 
-      // Async mapper on Promise<T>: Option<Promise<U>>
+      // Async mapper on Promise<T>: Option<U, "async">
       expectTypeOf(opt.map(async (n) => n.toString())).toEqualTypeOf<
-        Option<Promise<string>>
+        Option<string, "async", true>
       >()
     })
 
@@ -758,28 +758,28 @@ describe("Option type inference", () => {
     it("should correctly type flatMap with async mapper", () => {
       const opt = Option.Some(42)
 
-      // Async flatMap: Option<Promise<U>>
+      // Async flatMap: Option<U, "async">
       expectTypeOf(
         opt.flatMap(async (n) => Option.Some(n.toString())),
-      ).toEqualTypeOf<Option<Promise<string>>>()
+      ).toEqualTypeOf<Option<string, "async">>()
     })
 
     it("should correctly type flatMap on async Option with sync mapper", () => {
       const opt = Option.Some(Promise.resolve(42))
 
-      // flatMap on Promise<T>: Option<Promise<U>>
+      // flatMap on Promise<T>: Option<U, "async">
       expectTypeOf(opt.flatMap((n) => Option.Some(n.toString()))).toEqualTypeOf<
-        Option<Promise<string>>
+        Option<string, "async">
       >()
     })
 
     it("should correctly type flatMap on async Option with async mapper", () => {
       const opt = Option.Some(Promise.resolve(42))
 
-      // Async flatMap on Promise<T>: Option<Promise<U>>
+      // Async flatMap on Promise<T>: Option<U, "async">
       expectTypeOf(
         opt.flatMap(async (n) => Option.Some(n.toString())),
-      ).toEqualTypeOf<Option<Promise<string>>>()
+      ).toEqualTypeOf<Option<string, "async">>()
     })
 
     it("should correctly type filter with sync predicate", () => {
@@ -792,9 +792,9 @@ describe("Option type inference", () => {
     it("should correctly type filter with async predicate", () => {
       const opt = Option.Some(42)
 
-      // Async predicate: Option<Promise<T>>
+      // Async predicate: Option<T, "async">
       expectTypeOf(opt.filter(async (n) => n > 0)).toEqualTypeOf<
-        Option<Promise<number>>
+        Option<number, "async">
       >()
     })
 
@@ -831,34 +831,34 @@ describe("Option type inference", () => {
 
       // Sync zip: Option<[T, U]>
       expectTypeOf(opt.zip((n) => n.toString())).toEqualTypeOf<
-        Option<[number, string]>
+        Option<[number, string], "sync", true>
       >()
     })
 
     it("should correctly type zip with async mapper", () => {
       const opt = Option.Some(42)
 
-      // Async zip: Option<Promise<[T, U]>>
+      // Async zip: Option<[T, U], "async">
       expectTypeOf(opt.zip(async (n) => n.toString())).toEqualTypeOf<
-        Option<Promise<[number, string]>>
+        Option<[number, string], "async", true>
       >()
     })
 
     it("should correctly type zip on async Option with sync mapper", () => {
       const opt = Option.Some(Promise.resolve(42))
 
-      // Sync zip on Promise<T>: Option<Promise<[T, U]>>
+      // Sync zip on Promise<T>: Option<[T, U], "async">
       expectTypeOf(opt.zip((n) => n.toString())).toEqualTypeOf<
-        Option<Promise<[number, string]>>
+        Option<[number, string], "async", true>
       >()
     })
 
     it("should correctly type zip on async Option with async mapper", () => {
       const opt = Option.Some(Promise.resolve(42))
 
-      // Async zip on Promise<T>: Option<Promise<[T, U]>>
+      // Async zip on Promise<T>: Option<[T, U], "async">
       expectTypeOf(opt.zip(async (n) => n.toString())).toEqualTypeOf<
-        Option<Promise<[number, string]>>
+        Option<[number, string], "async", true>
       >()
     })
 
@@ -874,36 +874,36 @@ describe("Option type inference", () => {
     it("should correctly type flatZip with async mapper", () => {
       const opt = Option.Some(42)
 
-      // Async flatZip: Option<Promise<[T, U]>>
+      // Async flatZip: Option<[T, U], "async">
       expectTypeOf(
         opt.flatZip(async (n) => Option.Some(n.toString())),
-      ).toEqualTypeOf<Option<Promise<[number, string]>>>()
+      ).toEqualTypeOf<Option<[number, string], "async">>()
     })
 
     it("should correctly type flatZip on async Option with sync mapper", () => {
       const opt = Option.Some(Promise.resolve(42))
 
-      // flatZip on Promise<T>: Option<Promise<[T, U]>>
+      // flatZip on Promise<T>: Option<[T, U], "async">
       expectTypeOf(opt.flatZip((n) => Option.Some(n.toString()))).toEqualTypeOf<
-        Option<Promise<[number, string]>>
+        Option<[number, string], "async">
       >()
     })
 
     it("regression: flatZip tuple uses receiver inner type", () => {
-      const opt: Option<Promise<number>> = Option.Some(Promise.resolve(42))
+      const opt: Option<number, "async"> = Option.Some(Promise.resolve(42))
 
       expectTypeOf(opt.flatZip((n) => Option.Some(`${n}`))).toEqualTypeOf<
-        Option<Promise<[number, string]>>
+        Option<[number, string], "async">
       >()
     })
 
     it("should correctly type flatZip on async Option with async mapper", () => {
       const opt = Option.Some(Promise.resolve(42))
 
-      // Async flatZip on Promise<T>: Option<Promise<[T, U]>>
+      // Async flatZip on Promise<T>: Option<[T, U], "async">
       expectTypeOf(
         opt.flatZip(async (n) => Option.Some(n.toString())),
-      ).toEqualTypeOf<Option<Promise<[number, string]>>>()
+      ).toEqualTypeOf<Option<[number, string], "async">>()
     })
   })
 
@@ -1044,11 +1044,11 @@ describe("Option type inference", () => {
       // Chain with async in the middle
       const chained = opt.map(async (n) => n * 2).map((n) => n.toString())
 
-      expectTypeOf(chained).toEqualTypeOf<Option<Promise<string>>>()
+      expectTypeOf(chained).toEqualTypeOf<Option<string, "async", true>>()
 
       // After toPromise
       const resolved = await chained.toPromise()
-      expectTypeOf(resolved).toEqualTypeOf<Option<string>>()
+      expectTypeOf(resolved).toEqualTypeOf<Option<string, "sync", true>>()
     })
 
     it("should correctly type async chains with flatMap", async () => {
@@ -1058,7 +1058,7 @@ describe("Option type inference", () => {
         .flatMap(async (n) => Option.Some(n * 2))
         .map((n) => n.toString())
 
-      expectTypeOf(chained).toEqualTypeOf<Option<Promise<string>>>()
+      expectTypeOf(chained).toEqualTypeOf<Option<string, "async">>()
     })
 
     it("should correctly type branching computations", () => {
@@ -1069,9 +1069,9 @@ describe("Option type inference", () => {
       const branch2 = opt.flatMap((n) => Option.Some(n.toString()))
       const branch3 = opt.zip((n) => n.toString())
 
-      expectTypeOf(branch1).toEqualTypeOf<Option<number>>()
+      expectTypeOf(branch1).toEqualTypeOf<Option<number, "sync", true>>()
       expectTypeOf(branch2).toEqualTypeOf<Option<string>>()
-      expectTypeOf(branch3).toEqualTypeOf<Option<[number, string]>>()
+      expectTypeOf(branch3).toEqualTypeOf<Option<[number, string], "sync", true>>()
     })
 
     it("should correctly type async flatZip chains", async () => {
@@ -1081,7 +1081,7 @@ describe("Option type inference", () => {
         .flatZip(async (n) => Option.Some(n.toString()))
         .map(([num, str]) => `${num}: ${str}`)
 
-      expectTypeOf(chained).toEqualTypeOf<Option<Promise<string>>>()
+      expectTypeOf(chained).toEqualTypeOf<Option<string, "async">>()
     })
 
     it("should correctly type mixed sync and async chains", async () => {
@@ -1092,7 +1092,7 @@ describe("Option type inference", () => {
         .map(async (n) => n.toString()) // becomes async
         .map((s) => s.length) // stays async
 
-      expectTypeOf(chained).toEqualTypeOf<Option<Promise<number>>>()
+      expectTypeOf(chained).toEqualTypeOf<Option<number, "async", true>>()
     })
   })
 
@@ -1106,18 +1106,18 @@ describe("Option type inference", () => {
 
     it("should correctly type toPromise on sync Option", async () => {
       const opt = Option.Some(42)
-      expectTypeOf(opt.toPromise()).toEqualTypeOf<Promise<Option<number>>>()
+      expectTypeOf(opt.toPromise()).toEqualTypeOf<Promise<Option<number, "sync", true>>>()
     })
 
     it("should correctly type toPromise on async Option", async () => {
       const opt = Option.Some(Promise.resolve(42))
-      expectTypeOf(opt.toPromise()).toEqualTypeOf<Promise<Option<number>>>()
+      expectTypeOf(opt.toPromise()).toEqualTypeOf<Promise<Option<number, "sync", true>>>()
     })
 
     it("should correctly type innerMap", () => {
       const opt = Option.Some([1, 2, 3])
       expectTypeOf(opt.innerMap((n) => n.toString())).toEqualTypeOf<
-        Option<string[]>
+        Option<string[], "sync", true>
       >()
     })
 
@@ -1125,7 +1125,7 @@ describe("Option type inference", () => {
       const opt = Option.Some(42)
       const sideEffect = mock((_n: number) => {})
 
-      expectTypeOf(opt.tap(sideEffect)).toEqualTypeOf<Option<number>>()
+      expectTypeOf(opt.tap(sideEffect)).toEqualTypeOf<Option<number, "sync", true>>()
       expect(sideEffect).toHaveBeenCalledWith(42)
     })
   })

@@ -190,7 +190,7 @@ describe("Result.map behavior", () => {
       const r2 = await r.map(mockerB).toPromise()
       const r3 = await r.flatMap(mockerC).toPromise()
 
-      expect(r.isOk()).toBeTrue()
+      expect(r.isPending()).toBeTrue()
       expect(r1.isOk()).toBeTrue()
       expect(r2.isOk()).toBeTrue()
       expect(r3.isErr()).toBeTrue()
@@ -212,7 +212,7 @@ describe("Result.map behavior", () => {
       const r2 = await r.map(mockerB).toPromise()
       const r3 = await r.flatMap(mockerC).toPromise()
 
-      expect(r.isOk()).toBeTrue()
+      expect(r.isPending()).toBeTrue()
       expect(r1.isOk()).toBeTrue()
       expect(r2.isOk()).toBeTrue()
       expect(r3.isErr()).toBeTrue()

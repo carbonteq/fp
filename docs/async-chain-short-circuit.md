@@ -5,7 +5,7 @@
 
 ## Summary
 
-When a chain becomes async (e.g. `map/flatMap/zip/flatZip` with async functions or `Option<Promise<T>>` / `Result<Promise<T>, E>`), downstream operations are **scheduled** but must **not execute** if the upstream resolves to `None` / `Err`. The final state is only known once the async operation settles, so all downstream combinators must short-circuit at execution time, not enqueue time.
+When a chain becomes asynchronous, downstream success callbacks must **not execute** if the upstream resolves to `None` or `Err`. The mode describes execution, not the payload: `AsyncOption<T>` and `AsyncResult<T, E>` settle before the next callback. A synchronous branch that skips async work can stay synchronous; a chain with both possibilities has mode `"mixed"`.
 
 ## Why this matters
 
@@ -27,13 +27,9 @@ Option.Some(1)
 
 `zip` must **not run** when the upstream resolves to `None`.
 
-## Implementation guarantees
+## Observing the outcome
 
-For async chains, each combinator:
-
-- Checks upstream resolution sentinels (`ERR_VAL` / `NONE_VAL`) and async error context before invoking the user callback.
-- Propagates the short-circuit state forward without executing downstream callbacks.
-- Preserves the final `Err` / `None` state after the async step settles.
+Pending containers are immutable. They report `isPending()` rather than success or failure. Await `toPromise()` to obtain a settled container. Converting between `Option` and `Result` preserves eventual absence or failure. Recovery and error callbacks run only if the settled outcome is a failure.
 
 ## Test coverage
 

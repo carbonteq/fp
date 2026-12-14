@@ -159,9 +159,9 @@ const enrichUser = (userId: number) =>
     }
 
     // 2. Fetch User (Async Result)
-    // The adapter automatically awaits the Promise and unwraps the Result
+    // Await here so unexpected rejections propagate and the domain error stays typed.
     console.log(`[Flow] Fetching user ${userId}...`)
-    const user = yield* $(UserRepository.findById(userId))
+    const user = yield* $(await UserRepository.findById(userId))
 
     // 3. Early exit if inactive
     if (!user.isActive) {
